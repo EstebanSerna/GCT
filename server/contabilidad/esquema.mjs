@@ -149,4 +149,30 @@ export const MIGRACIONES_CONTABILIDAD = [
     UNIQUE (cliente_id, cufe)
   )`,
   `CREATE INDEX IF NOT EXISTS idx_contab_dian_cliente ON contab_dian_documentos (cliente_id, fecha)`,
+  // Facturas subidas: los archivos van al almacenamiento privado; aquí sus
+  // datos y el IVA por tarifa (en centavos). El CUFE va en minúsculas.
+  `CREATE TABLE IF NOT EXISTS contab_facturas (
+    id SERIAL PRIMARY KEY,
+    cliente_id INTEGER NOT NULL REFERENCES clientes(id) ON DELETE CASCADE,
+    cufe TEXT NOT NULL,
+    numero TEXT NOT NULL,
+    fecha DATE,
+    tipo TEXT NOT NULL,
+    emisor TEXT NOT NULL,
+    emisor_nombre TEXT NOT NULL,
+    receptor TEXT NOT NULL,
+    receptor_nombre TEXT NOT NULL,
+    moneda TEXT NOT NULL DEFAULT 'COP',
+    total NUMERIC(18,2) NOT NULL DEFAULT 0,
+    desglose JSONB NOT NULL,
+    xml_nombre TEXT NOT NULL,
+    xml_key TEXT NOT NULL,
+    pdf_nombre TEXT,
+    pdf_key TEXT,
+    tamano_bytes BIGINT NOT NULL DEFAULT 0,
+    subida_por INTEGER REFERENCES employees(id) ON DELETE SET NULL,
+    subida_en TIMESTAMPTZ NOT NULL DEFAULT now(),
+    UNIQUE (cliente_id, cufe)
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_contab_facturas_cliente ON contab_facturas (cliente_id, fecha)`,
 ];

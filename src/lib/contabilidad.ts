@@ -1,5 +1,6 @@
 // Tipos y llamadas del módulo contable, más el formato de cifras.
 import { request, requestFormData } from "./api";
+import type { Factura } from "./facturas";
 
 export interface Empresa {
   id: string;
@@ -180,6 +181,10 @@ export interface LineaMovimiento {
 export type EstadoDian = "pendiente" | "en_revision" | "causado" | "omitido";
 
 export interface DocumentoDian {
+  /** Si ya se subió su factura. */
+  conFactura: boolean;
+  /** IVA por tarifa; null = hace falta la factura para separarlo. */
+  tarifas: { tarifa: number; base: number; valor: number }[] | null;
   id: string;
   clase: string;
   fecha: string;
@@ -194,6 +199,31 @@ export interface DocumentoDian {
   avisos: string[];
   motivo: string | null;
   propuesta: { origen: string; lineas: { codigo: string; nombre: string; debito: number; credito: number }[] } | null;
+}
+
+export interface FacturaGuardada {
+  id: string;
+  numero: string;
+  fecha: string | null;
+  tipo: "factura" | "nota_credito" | "nota_debito";
+  /** true = la emitió el cliente (venta). */
+  emitida: boolean;
+  tercero: string;
+  nombre: string;
+  total: number;
+  iva: { tarifa: number; base: number; valor: number }[];
+  sinIva: number;
+  tienePdf: boolean;
+  subidaPor: string | null;
+  subidaEn: string;
+}
+
+export interface ListadoFacturas {
+  meses: string[];
+  mes: string | null;
+  total: number;
+  hayMas: boolean;
+  facturas: FacturaGuardada[];
 }
 
 export interface ListadoDian {
@@ -293,6 +323,10 @@ export const contabilidad = {
   dian: (e: string, mes?: string) => request<ListadoDian>(`${raiz(e)}/dian${consulta({ mes })}`),
   cargarDian: (e: string, datos: { filas: Record<string, unknown>[]; archivoNombre: string }) =>
     post<{ nuevos: number; repetidos: number; meses: string[] }>(`${raiz(e)}/dian/cargar`, datos),
+  guardarFactura: (e: string, datos: FormData) => requestFormData<{ estado: "nueva" | "completada" | "ya_estaba" }>(`${raiz(e)}/facturas`, datos),
+  facturas: (e: string, filtros: { mes?: string; q?: string } = {}) => request<ListadoFacturas>(`${raiz(e)}/facturas${consulta(filtros)}`),
+  consultarFacturas: (e: string, cufes: string[]) => post<{ facturas: Factura[] }>(`${raiz(e)}/facturas/consultar`, { cufes }),
+  urlFactura: (e: string, id: string, archivo: "xml" | "pdf") => request<{ url: string }>(`${raiz(e)}/facturas/${id}/descargar${consulta({ archivo })}`),
   causarDian: (e: string, documentos: { id: string; cuenta?: string }[]) =>
     post<{ creados: string[]; rechazados: { id: string; documento: string; motivo: string }[] }>(`${raiz(e)}/dian/causar`, { documentos }),
   omitirDian: (e: string, id: string, omitido: boolean) => post<{ ok: true }>(`${raiz(e)}/dian/documentos/${id}/omitir`, { omitido }),

@@ -5,7 +5,8 @@ import { registrarEvento } from "./acceso.mjs";
 import { cargarCuentas } from "./catalogos.mjs";
 import { guardarLineas } from "./comprobantes.mjs";
 import { ErrorContable, aCentavos, aDecimal, detectarDecimal, digitoVerificacion, leerDocumento, leerFecha, leerNumero, texto } from "./comun.mjs";
-import { aprender, claseDe, proponer, proponerNomina } from "./reglas.mjs";
+import { aprender, claseDe, ivaPorTarifa, proponer, proponerNomina } from "./reglas.mjs";
+import { nitDeEmpresa } from "./facturas.mjs";
 
 const MAX_FILAS = 10_000;
 const OBLIGATORIAS = ["Tipo de documento", "CUFE/CUDE", "Folio", "Fecha Emisión", "NIT Emisor", "NIT Receptor", "Total", "Grupo"];
@@ -79,9 +80,7 @@ export async function cargarReporte(req, res) {
     throw new ErrorContable(400, "El archivo no tiene filas.");
   }
   if (filas.length > MAX_FILAS) throw new ErrorContable(400, "Son demasiados documentos; carga el reporte por meses.");
-  let nit = leerDocumento(req.empresa.nit)?.documento?.slice(0, 15);
-  // A veces se registra con el dígito de verificación pegado (10 cifras).
-  if (/^[89]\d{9}$/.test(nit ?? "") && digitoVerificacion(nit.slice(0, 9)) === nit[9]) nit = nit.slice(0, 9);
+  const nit = nitDeEmpresa(req.empresa);
   if (!nit) throw new ErrorContable(400, "Este cliente no tiene NIT registrado; sin él no se puede saber qué es compra y qué es venta.");
   const { documentos, problemas } = leerReporte(filas, nit);
 
@@ -226,9 +225,26 @@ export function memoriaDe(comprobantes, cuentas) {
   return { memoria: aprender(historial, cuentas), nominas };
 }
 
+/**
+ * El IVA por tarifa de la factura, cuadrado con el del reporte de la DIAN. Si
+ * difieren en más de dos pesos no se usa y se avisa.
+ */
+function desgloseDelDocumento(desglose, iva) {
+  if (!desglose) return { desglose: null };
+  const suma = desglose.iva.reduce((s, t) => s + t.valor, 0);
+  if (Math.abs(suma - iva) > 200) return { desglose: null, facturaNoCoincide: true };
+  const tarifas = desglose.iva.map((t) => ({ ...t }));
+  // La diferencia de redondeo va a la tarifa de mayor valor.
+  const mayor = [...tarifas].sort((a, b) => b.valor - a.valor)[0];
+  if (mayor) mayor.valor += iva - suma;
+  return { desglose: { iva: tarifas, sinIva: desglose.sinIva } };
+}
+
 async function leerDocumentos(db, clienteId) {
   const { rows } = await db.query(
-    `SELECT d.*, to_char(d.fecha, 'YYYY-MM-DD') AS fecha_txt FROM contab_dian_documentos d
+    `SELECT d.*, to_char(d.fecha, 'YYYY-MM-DD') AS fecha_txt, f.desglose
+     FROM contab_dian_documentos d
+     LEFT JOIN contab_facturas f ON f.cliente_id = d.cliente_id AND f.cufe = lower(d.cufe)
      WHERE d.cliente_id = $1 ORDER BY d.fecha, d.id`,
     [clienteId]
   );
@@ -248,6 +264,7 @@ async function leerDocumentos(db, clienteId) {
     consumo: aCentavos(r.consumo),
     otros: aCentavos(r.otros),
     total: aCentavos(r.total),
+    ...desgloseDelDocumento(r.desglose, aCentavos(r.iva)),
     omitido: r.omitido,
     comprobanteId: r.comprobante_id,
   }));
@@ -273,6 +290,7 @@ function proponerDocumento(d, contexto, cuentaElegida) {
 
 function avisosDelDocumento(d, eventos) {
   const avisos = [];
+  if (d.facturaNoCoincide) avisos.push("El IVA de la factura subida no coincide con el de la DIAN: revisar.");
   // El reporte no dice a qué factura responde cada evento: se cruza por proveedor y fecha.
   if (d.clase === "compra" && d.formaPago === "2" && !eventos.some((e) => e.tercero === d.tercero && e.fecha >= d.fecha)) {
     avisos.push("Compra a crédito sin acuse en los reportes cargados.");
@@ -303,6 +321,8 @@ export async function listarDocumentos(req, res) {
         tercero: d.tercero,
         nombre: d.nombre,
         iva: d.iva / 100,
+        conFactura: d.desglose !== null,
+        tarifas: d.iva > 0 ? (ivaPorTarifa(d)?.map((t) => ({ tarifa: t.tarifa, base: t.base / 100, valor: t.valor / 100 })) ?? null) : [],
         consumo: d.consumo / 100,
         total: d.total / 100,
         estado,

@@ -1,14 +1,17 @@
 // Token de la DIAN de un cliente: se sube, entrega el informe preliminar y,
 // si se quiere, guarda los documentos para causarlos con la propuesta que sale
 // de la propia contabilidad del cliente.
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { Upload } from "lucide-react";
 import { contabilidad, mensajeDe, pesos, type DocumentoDian, type EstadoDian, type ListadoDian } from "../../lib/contabilidad";
 import { leerArchivo } from "../../lib/importacion";
 import { formatoNit } from "../../lib/informes";
-import { esDeLaEmpresa, generarPreliminar, leerToken, nitDelCliente, type Lectura, type Preliminar } from "../../lib/preliminar";
+import { esDeLaEmpresa, generarPreliminar, leerToken, nitDelCliente, type Lectura } from "../../lib/preliminar";
+import type { Factura, LecturaFacturas } from "../../lib/facturas";
+import { resumenDeSubida, subirFacturasACliente } from "../../lib/facturasNube";
 import { InformeDian } from "./InformeDian";
+import { FacturasDian } from "./FacturasDian";
 import { formatoFechaCorta } from "../../lib/obligaciones";
 import type { DatosContables } from "./Empresa";
 import { Aviso, Boton, Cargando, Vacio, entrada, tarjeta } from "./ui";
@@ -28,13 +31,17 @@ const conArgumento = (n: number, uno: string, varios: string) => `${n} ${n === 1
 
 interface Token {
   archivo: string;
-  filas: Lectura["filas"];
-  informe: Preliminar;
+  lectura: Lectura;
+  nit: string;
 }
 
 export default function Dian({ empresaId, cuentas, nombreEmpresa, nitEmpresa }: DatosContables & { nombreEmpresa: string; nitEmpresa: string }) {
   const [token, setToken] = useState<Token | null>(null);
   const [guardado, setGuardado] = useState(false);
+  const [facturas, setFacturas] = useState<Factura[]>([]);
+  const [problemas, setProblemas] = useState<LecturaFacturas["problemas"]>([]);
+  const [avance, setAvance] = useState("");
+  const informe = useMemo(() => token && generarPreliminar(token.lectura, token.nit, facturas), [token, facturas]);
   const [datos, setDatos] = useState<ListadoDian | null>(null);
   const [mes, setMes] = useState("");
   const [filtro, setFiltro] = useState<EstadoDian>("pendiente");
@@ -89,11 +96,40 @@ export default function Dian({ empresaId, cuentas, nombreEmpresa, nitEmpresa }: 
           `Este archivo no es de ${nombreEmpresa} (NIT ${formatoNit(nit)}). Parece ser de ${duena.nombre} (NIT ${formatoNit(duena.nit)}). Elige ese cliente o sube el archivo correcto.`
         );
       }
-      setToken({ archivo: archivo.name, filas: lectura.filas, informe: generarPreliminar(lectura, nit) });
+      generarPreliminar(lectura, nit); // Si el archivo no sirve, que falle aquí y se explique.
+      setToken({ archivo: archivo.name, lectura, nit });
+      // Las facturas que ya están en la nube se usan sin volver a subirlas.
+      const cufes = lectura.filas.map((f) => String(f["CUFE/CUDE"] ?? "").trim()).filter(Boolean);
+      const guardadas = await contabilidad.consultarFacturas(empresaId, cufes);
+      agregarFacturas(guardadas.facturas);
     } catch (e) {
       setError(mensajeDe(e));
     } finally {
       setOcupado(null);
+    }
+  }
+
+  const agregarFacturas = (nuevas: Factura[]) =>
+    setFacturas((antes) => [...new Map([...antes, ...nuevas].map((f) => [f.cufe.toLowerCase(), f])).values()]);
+
+  /** Lee las facturas, las guarda en la nube y actualiza el informe. */
+  async function subirFacturas(archivos: File[]) {
+    if (!archivos.length) return;
+    limpiar();
+    setProblemas([]);
+    setOcupado("facturas");
+    try {
+      const r = await subirFacturasACliente(empresaId, archivos, token?.nit ?? nitDelCliente(nitEmpresa), nombreEmpresa, setAvance);
+      setProblemas(r.problemas);
+      if (!r.facturas.length) throw new Error("Ningún archivo trae una factura de este cliente.");
+      agregarFacturas(r.facturas);
+      if (datos?.meses.length) await cargar(mes);
+      setExito(resumenDeSubida(r));
+    } catch (e) {
+      setError(mensajeDe(e));
+    } finally {
+      setOcupado(null);
+      setAvance("");
     }
   }
 
@@ -102,7 +138,7 @@ export default function Dian({ empresaId, cuentas, nombreEmpresa, nitEmpresa }: 
     limpiar();
     setOcupado("guardando");
     try {
-      const filas = token.filas.map((f, i) => ({ fila: i + 2, ...f }));
+      const filas = token.lectura.filas.map((f, i) => ({ fila: i + 2, ...f }));
       const r = await contabilidad.cargarDian(empresaId, { filas, archivoNombre: token.archivo });
       setGuardado(true);
       setExito(
@@ -210,9 +246,22 @@ export default function Dian({ empresaId, cuentas, nombreEmpresa, nitEmpresa }: 
         </Aviso>
       )}
 
-      {token && (
+      {(token || Boolean(datos?.meses.length)) && (
+        <FacturasDian
+          informe={informe}
+          cargadas={facturas.length}
+          problemas={problemas}
+          ocupado={ocupado === "facturas"}
+          avance={avance}
+          empresaId={empresaId}
+          bloqueado={ocupado !== null}
+          onSubir={subirFacturas}
+        />
+      )}
+
+      {informe && (
         <>
-          <InformeDian informe={token.informe} nombreCliente={nombreEmpresa} />
+          <InformeDian informe={informe} nombreCliente={nombreEmpresa} />
           <div className={`${tarjeta} flex flex-wrap items-center justify-between gap-3 p-4`}>
             <p className="max-w-xl text-sm text-ash">
               ¿Quieres contabilizarlo? Guarda los documentos en este cliente para causarlos con sus cuentas.
@@ -316,7 +365,10 @@ export default function Dian({ empresaId, cuentas, nombreEmpresa, nitEmpresa }: 
                     </div>
                     <p className="text-xs text-ash">
                       {CLASE[d.clase] ?? d.clase} {d.documento} · {formatoFechaCorta(d.fecha)} · NIT {d.tercero}
-                      {d.iva > 0 && ` · IVA ${pesos(d.iva)}`}
+                      {d.iva > 0 &&
+                        (d.tarifas?.length
+                          ? d.tarifas.map((t) => ` · IVA ${t.tarifa}% ${pesos(t.valor)}`).join("") + (d.conFactura ? " (factura)" : "")
+                          : ` · IVA ${pesos(d.iva)} (falta la factura)`)}
                       {d.comprobante && ` · en ${d.comprobante.referencia}`}
                     </p>
                     {d.avisos.length > 0 && (

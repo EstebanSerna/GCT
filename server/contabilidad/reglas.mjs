@@ -10,6 +10,29 @@ const sumar = (lineas, campo) => lineas.reduce((s, l) => s + l[campo], 0);
 const mayor = (lineas, campo) => [...lineas].sort((a, b) => b[campo] - a[campo])[0] ?? null;
 const esConsumo = (l) => /consumo/i.test(l.nombre) && empieza(l.codigo, "5", "6");
 
+/** "COMPRAS 19%" → 19. */
+const tarifaDeNombre = (nombre) => {
+  const m = String(nombre ?? "").match(/(\d{1,2}(?:[.,]\d+)?)\s*%/);
+  return m ? Number(m[1].replace(",", ".")) : null;
+};
+/** Con qué tarifa se registró cada línea de IVA. */
+const tarifasUsadas = (lineas, campo) =>
+  lineas.map((l) => ({
+    codigo: l.codigo,
+    tarifa: l.valorBase ? Math.round((l[campo] / l.valorBase) * 100) : tarifaDeNombre(l.nombre),
+  }));
+
+/**
+ * IVA del documento repartido por tarifa (centavos): el de su factura; sin
+ * ella, solo cuando el total no deja dudas. null = hace falta la factura.
+ */
+export function ivaPorTarifa(doc) {
+  if (doc.desglose) return doc.desglose.iva.filter((t) => t.valor > 0);
+  const base = doc.total - doc.iva - doc.consumo;
+  const tarifa = [19, 5].find((t) => Math.abs(doc.iva - (base * t) / 100) <= 200);
+  return tarifa ? [{ tarifa, base, valor: doc.iva }] : null;
+}
+
 /** Más repetido; en empate, el más reciente (la lista llega en orden de fecha). */
 function frecuente(valores) {
   const cuenta = new Map();
@@ -55,6 +78,7 @@ export function analizar(lineas, clase) {
       base,
       principal: mayor(ingresos, "credito").codigo,
       iva: mayor(iva, "credito")?.codigo ?? null,
+      ivas: tarifasUsadas(iva, "credito"),
       consumo: null,
       ajustes,
       contrapartida: contra.codigo,
@@ -82,6 +106,7 @@ export function analizar(lineas, clase) {
     base,
     principal: mayor(costo, "debito").codigo,
     iva: mayor(iva, "debito")?.codigo ?? null,
+    ivas: tarifasUsadas(iva, "debito"),
     consumo: debitos.find(esConsumo)?.codigo ?? null,
     ajustes,
     contrapartida: contra.codigo,
@@ -117,6 +142,8 @@ export function aprender(historial, cuentas) {
   return {
     porTercero,
     minimos,
+    cuentasIva: cuentas.filter((c) => c.esMovimiento && c.activa !== false && c.codigo.startsWith("2408")),
+    general,
     porDefecto: {
       compra: {
         iva: frecuente(general.compra.map((c) => c.iva)),
@@ -182,6 +209,30 @@ function retencionUsual(memoria, cuentaGasto) {
 }
 
 /**
+ * La cuenta de IVA para una tarifa: la usada antes con ese tercero; si no, la
+ * del plan que lleve esa tarifa en el nombre (respetando ventas o compras,
+ * devoluciones y servicios); si no, la más usada del cliente con esa tarifa.
+ */
+function cuentaDeIva(tarifa, { casos, memoria, lado, nota, preferida }) {
+  const usada = (lista) => frecuente(lista.flatMap((c) => c.ivas).filter((x) => x.tarifa === tarifa).map((x) => x.codigo));
+  const propia = casos.flatMap((c) => c.ivas).filter((x) => x.tarifa === tarifa).at(-1)?.codigo;
+  if (propia && !nota) return propia;
+  const grupo = preferida?.slice(0, 6) ?? (lado === "venta" ? "240805" : "240810");
+  const nombreDe = (codigo) => memoria.cuentasIva.find((c) => c.codigo === codigo)?.nombre ?? "";
+  const esDevolucion = (n) => /\bdev/i.test(n);
+  const esServicio = (n) => /\bser(v|\b)/i.test(n);
+  let opciones = memoria.cuentasIva.filter((c) => c.codigo.startsWith(grupo) && tarifaDeNombre(c.nombre) === tarifa);
+  const preferir = (condicion) => {
+    const cumplen = opciones.filter(condicion);
+    if (cumplen.length) opciones = cumplen;
+  };
+  preferir((c) => esDevolucion(c.nombre) === nota);
+  const referencia = propia ?? preferida;
+  preferir((c) => esServicio(c.nombre) === esServicio(nombreDe(referencia)));
+  return opciones[0]?.codigo ?? propia ?? usada(memoria.general[lado]) ?? null;
+}
+
+/**
  * Propuesta de asiento. doc: { clase, tercero, nombre, iva, consumo, total }.
  * cuentaElegida reemplaza la cuenta de gasto o ingreso.
  * Devuelve { lineas, avisos, origen, fuente, detalle } o { motivo }.
@@ -205,17 +256,34 @@ export function proponer(doc, memoria, cuentaElegida = null) {
   const base = total - iva - consumo;
   const cuentaIva = ultimo?.iva ?? defecto.iva;
   const cuentaConsumo = ultimo?.consumo ?? defecto.consumo;
-  if (iva > 0 && !cuentaIva) return { motivo: "No hay una cuenta de IVA conocida para este cliente." };
+  // Una línea de IVA por tarifa; si no se puede separar, queda en una sola.
+  const separado = iva > 0 ? ivaPorTarifa(doc) : [];
+  let lineasIva = [];
+  if (separado?.length) {
+    for (const t of separado) {
+      let codigo = cuentaDeIva(t.tarifa, { casos, memoria, lado, nota: doc.clase.startsWith("nota_"), preferida: cuentaIva });
+      // Planes cuyos nombres no dicen la tarifa siguen usando la cuenta de siempre.
+      if (!codigo && separado.length === 1 && cuentaIva && tarifaDeNombre(memoria.cuentasIva.find((c) => c.codigo === cuentaIva)?.nombre) === null) {
+        codigo = cuentaIva;
+      }
+      if (!codigo) {
+        return { motivo: `No encontré una cuenta de IVA al ${t.tarifa}% para ${lado}s en el plan de cuentas: créala con la tarifa en el nombre.` };
+      }
+      lineasIva.push({ codigo, valor: alPeso(t.valor), base: t.base });
+    }
+    const mayorLinea = [...lineasIva].sort((a, b) => b.valor - a.valor)[0];
+    mayorLinea.valor += iva - lineasIva.reduce((s, l) => s + l.valor, 0);
+  } else if (iva > 0) {
+    if (!cuentaIva) return { motivo: "No hay una cuenta de IVA conocida para este cliente." };
+    lineasIva = [{ codigo: cuentaIva, valor: iva, base }];
+  }
 
   // En ventas, lo que retiene el cliente se repite igual sin importar el tamaño;
   // en compras, la retención depende de la base.
   const ajustes = !ultimo ? [] : venta ? ultimo.ajustes : elegirAjustes(casos, base, memoria, avisos);
   if (!ultimo) avisos.push("Tercero nuevo: revisar retenciones y cuentas.");
   if (new Set(casos.map((c) => c.principal)).size > 1) avisos.push("Con este tercero se han usado varias cuentas; se tomó la más reciente.");
-  if (iva > 0 && base > 0) {
-    const tasa = (iva / base) * 100;
-    if (Math.abs(tasa - 19) > 0.2 && Math.abs(tasa - 5) > 0.2) avisos.push("IVA con tarifas mezcladas: revisar el XML para separar las bases.");
-  }
+  if (iva > 0 && !separado) avisos.push("IVA con tarifas mezcladas: sube la factura (XML) para separarlo.");
 
   const lineas = [];
   const agregar = (codigo, valor, esDebito, valorBase = null) => {
@@ -229,13 +297,13 @@ export function proponer(doc, memoria, cuentaElegida = null) {
 
   if (venta) {
     agregar(principal, base + consumo, false);
-    agregar(cuentaIva, iva, false, base);
+    for (const l of lineasIva) agregar(l.codigo, l.valor, false, l.base);
     for (const a of valores) agregar(a.codigo, a.valor, true, a.referencia);
     agregar(contrapartida, total - totalAjustes, true);
   } else {
     agregar(principal, base + (cuentaConsumo ? 0 : consumo), true);
     if (cuentaConsumo) agregar(cuentaConsumo, consumo, true);
-    agregar(cuentaIva, iva, true, base);
+    for (const l of lineasIva) agregar(l.codigo, l.valor, true, l.base);
     for (const a of valores) agregar(a.codigo, a.valor, false, a.referencia);
     agregar(contrapartida, total - totalAjustes, false);
   }

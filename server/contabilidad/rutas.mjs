@@ -17,12 +17,17 @@ import {
 } from "./comprobantes.mjs";
 import { ErrorContable } from "./comun.mjs";
 import { cargarReporte, causarDocumentos, listarDocumentos, omitirDocumento } from "./dian.mjs";
+import { consultarFacturas, descargarFactura, guardarFactura, listarFacturas } from "./facturas.mjs";
 import { deshacerImportacion, guardarPlantilla, importar, listarImportaciones, listarPlantillas } from "./importar.mjs";
 import { balancePrueba, libroAuxiliar, libroDiario, movimientoPorComprobante } from "./libros.mjs";
 
 /** Los archivos grandes solo se aceptan en la ruta de importación y con sesión. */
 export const cuerpoImportacion = [requireAuth, express.json({ limit: "20mb" })];
-export const RUTA_IMPORTAR = ["/contabilidad/empresas/:clienteId/importar", "/contabilidad/empresas/:clienteId/dian/cargar"];
+export const RUTA_IMPORTAR = [
+  "/contabilidad/empresas/:clienteId/importar",
+  "/contabilidad/empresas/:clienteId/dian/cargar",
+  "/contabilidad/empresas/:clienteId/facturas/consultar",
+];
 
 const soporte = multer({ storage: multer.memoryStorage(), limits: { fileSize: 15 * 1024 * 1024 }, defParamCharset: "utf8" });
 
@@ -38,6 +43,10 @@ empresa.post("/comprobantes", crearComprobante);
 empresa.post("/comprobantes/contabilizar", contabilizarVarios);
 empresa.get("/dian", listarDocumentos);
 empresa.post("/dian/cargar", cargarReporte);
+empresa.get("/facturas", listarFacturas);
+empresa.post("/facturas", soporte.fields([{ name: "xml", maxCount: 1 }, { name: "pdf", maxCount: 1 }]), guardarFactura);
+empresa.post("/facturas/consultar", consultarFacturas);
+empresa.get("/facturas/:id/descargar", descargarFactura);
 empresa.post("/dian/causar", causarDocumentos);
 empresa.post("/dian/documentos/:id/omitir", omitirDocumento);
 empresa.get("/libros/movimiento", movimientoPorComprobante);

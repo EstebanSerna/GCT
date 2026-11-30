@@ -2,6 +2,7 @@
 // y "Listado de Movimiento por Comprobante".
 import type { Balance, LineaMovimiento } from "./contabilidad";
 import type { HojaExcel } from "./excel";
+import type { Preliminar } from "./preliminar";
 
 const MESES = ["Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Sep", "Oct", "Nov", "Dic"];
 
@@ -52,6 +53,36 @@ export function balancePorNit(balance: Balance, encabezado: Encabezado): HojaExc
     }
   }
   return { nombre: "Datos", filas, negrillas: 3, anchos: [14, 12, 40, 18, 40, 18, 18, 18, 18] };
+}
+
+const ORIGEN = { factura: "Factura", token: "Deducido del token", sin_separar: "Falta la factura" };
+
+/** Resumen por tarifa y detalle documento por documento, para preparar la declaración. */
+export function desgloseDeIva(informe: Preliminar, nombres: Record<string, string>, encabezado: Encabezado): HojaExcel {
+  const filas: (string | number)[][] = [
+    [titulo(encabezado)],
+    [`Desglose de IVA  ${fechaCorta(informe.desde, "-")} a ${fechaCorta(informe.hasta, "-")}`],
+    ["Tipo de documento", "Tarifa", "Documentos", "Base", "IVA"],
+    ...informe.iva.resumen.map((r) => [nombres[r.clase], r.concepto, r.cantidad, r.base, r.iva]),
+    [""],
+    [
+      "Fecha", "Tipo", "Documento", "NIT", "Nombre", "Base 19%", "IVA 19%", "Base 5%", "IVA 5%", "Base otras tarifas", "IVA otras tarifas",
+      "Base exenta (0%)", "Base sin IVA", "IVA por separar", "Consumo", "Total", "Origen", "Observación",
+    ],
+  ];
+  for (const d of informe.iva.detalle) {
+    const { tarifas, sinIva, porSeparar, origen, aviso } = d.desglose;
+    const suma = (cuales: (t: number) => boolean, campo: "base" | "valor") =>
+      tarifas.filter((t) => cuales(t.tarifa)).reduce((s, t) => s + t[campo], 0) / 100;
+    const otra = (t: number) => t !== 19 && t !== 5 && t !== 0;
+    filas.push([
+      fechaCorta(d.fecha, "/"), nombres[d.clase], d.referencia, formatoNit(d.tercero), d.nombre.toUpperCase(),
+      suma((t) => t === 19, "base"), suma((t) => t === 19, "valor"), suma((t) => t === 5, "base"), suma((t) => t === 5, "valor"),
+      suma(otra, "base"), suma(otra, "valor"), suma((t) => t === 0, "base"), sinIva / 100, porSeparar / 100, d.consumo / 100, d.total / 100,
+      ORIGEN[origen], aviso ?? "",
+    ]);
+  }
+  return { nombre: "IVA", filas, negrillas: 3, anchos: [26, 24, 16, 18, 40, 16, 16, 16, 16, 18, 18, 18, 16, 16, 14, 16, 20, 40] };
 }
 
 export function movimientoPorComprobante(lineas: LineaMovimiento[], hasta: string, encabezado: Encabezado): HojaExcel {

@@ -6,6 +6,7 @@ import { useApp } from "../../context/AppContext";
 import { contabilidad, type Cuenta, type Empresa as DatosEmpresa, type Tercero, mensajeDe } from "../../lib/contabilidad";
 import Comprobantes from "./Comprobantes";
 import Dian from "./Dian";
+import Facturas from "./Facturas";
 import Cuentas from "./Cuentas";
 import Terceros from "./Terceros";
 import Libros from "./Libros";
@@ -14,6 +15,7 @@ import { Aviso, Cargando } from "./ui";
 
 const SECCIONES = [
   { id: "dian", titulo: "Token DIAN" },
+  { id: "facturas", titulo: "Facturas" },
   { id: "comprobantes", titulo: "Comprobantes" },
   { id: "libros", titulo: "Libros" },
   { id: "cuentas", titulo: "Plan de cuentas" },
@@ -89,7 +91,7 @@ function Contenido({ clienteId, seccion }: { clienteId: string; seccion: string 
               <NavLink
                 key={s.id}
                 to={`/contabilidad/${clienteId}/${s.id}`}
-                className={`shrink-0 border-b-2 px-3.5 py-2 text-sm font-medium ${
+                className={`shrink-0 border-b-2 px-3 py-2 text-sm font-medium ${
                   seccion === s.id ? "border-magenta text-magenta-deep" : "border-transparent text-ash hover:text-ink"
                 }`}
               >
@@ -106,6 +108,8 @@ function Contenido({ clienteId, seccion }: { clienteId: string; seccion: string 
               <Terceros {...datos} />
             ) : seccion === "importar" ? (
               <Importar {...datos} />
+            ) : seccion === "facturas" ? (
+              <Facturas {...datos} nombreEmpresa={empresa.nombre} nitEmpresa={empresa.nit} />
             ) : seccion === "comprobantes" ? (
               <Comprobantes {...datos} />
             ) : (

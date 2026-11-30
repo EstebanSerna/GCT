@@ -4,7 +4,7 @@ import { useState } from "react";
 import { Download } from "lucide-react";
 import { pesos, saldo, mensajeDe } from "../../lib/contabilidad";
 import { descargarExcel } from "../../lib/excel";
-import { balancePorNit, formatoNit, movimientoPorComprobante } from "../../lib/informes";
+import { balancePorNit, desgloseDeIva, formatoNit, movimientoPorComprobante } from "../../lib/informes";
 import { formatoFechaCorta } from "../../lib/obligaciones";
 import { NOMBRE_CLASE, type Preliminar } from "../../lib/preliminar";
 import { Aviso, Boton, tarjeta } from "./ui";
@@ -15,14 +15,18 @@ const titulo = "border-b border-ink/10 text-left font-mono text-[10px] uppercase
 export function InformeDian({ informe, nombreCliente }: { informe: Preliminar; nombreCliente: string }) {
   const [error, setError] = useState<string | null>(null);
 
-  async function descargar(cual: "movimiento" | "balance") {
+  async function descargar(cual: "movimiento" | "balance" | "iva") {
     setError(null);
     try {
       const encabezado = { empresa: `${nombreCliente} (PRELIMINAR DIAN)`, nit: formatoNit(informe.empresa.nit) };
       const hoja =
-        cual === "balance" ? balancePorNit(informe.balance, encabezado) : movimientoPorComprobante(informe.movimiento, informe.hasta, encabezado);
+        cual === "balance"
+          ? balancePorNit(informe.balance, encabezado)
+          : cual === "iva"
+            ? desgloseDeIva(informe, NOMBRE_CLASE, encabezado)
+            : movimientoPorComprobante(informe.movimiento, informe.hasta, encabezado);
       const nombre = nombreCliente.replace(/[^\p{L}\p{N}]+/gu, "-").slice(0, 60);
-      await descargarExcel(hoja, `${cual}-preliminar-${nombre}-${informe.desde}-a-${informe.hasta}.xlsx`);
+      await descargarExcel(hoja, `${cual === "iva" ? "desglose-iva" : cual}-preliminar-${nombre}-${informe.desde}-a-${informe.hasta}.xlsx`);
     } catch (e) {
       setError(mensajeDe(e));
     }
@@ -43,6 +47,9 @@ export function InformeDian({ informe, nombreCliente }: { informe: Preliminar; n
           </Boton>
           <Boton onClick={() => descargar("balance")}>
             <Download size={14} /> Balance de prueba
+          </Boton>
+          <Boton onClick={() => descargar("iva")}>
+            <Download size={14} /> Desglose de IVA
           </Boton>
         </div>
       </div>
@@ -84,6 +91,33 @@ export function InformeDian({ informe, nombreCliente }: { informe: Preliminar; n
         {informe.excluidos.length > 0 && (
           <p className="py-2 text-xs text-ash">No incluidos: {informe.excluidos.map((x) => `${x.cantidad} · ${x.motivo}`).join("; ")}.</p>
         )}
+      </section>
+
+      <section className={`${tarjeta} overflow-x-auto px-4 py-3`}>
+        <h4 className="text-sm font-semibold text-ink">IVA por tarifa</h4>
+        <table className="mt-1 w-full min-w-[520px] text-sm">
+          <thead>
+            <tr className={titulo}>
+              <th className="py-2 pr-3">Documentos</th>
+              <th className="py-2 pr-3">Tarifa</th>
+              <th className="py-2 pr-3 text-right">Cantidad</th>
+              <th className="py-2 pr-3 text-right">Base</th>
+              <th className="py-2 text-right">IVA</th>
+            </tr>
+          </thead>
+          <tbody>
+            {informe.iva.resumen.map((r) => (
+              <tr key={`${r.clase}-${r.concepto}`} className={`border-b border-ink/5 ${r.concepto === "Por separar" ? "text-folio-amber" : ""}`}>
+                <td className="py-1.5 pr-3">{NOMBRE_CLASE[r.clase]}</td>
+                <td className="py-1.5 pr-3">{r.concepto}</td>
+                <td className={celda}>{r.cantidad}</td>
+                <td className={celda}>{pesos(r.base)}</td>
+                <td className={`${celda} pr-0`}>{pesos(r.iva)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <p className="py-2 text-xs text-ash">Un documento con varias tarifas aparece en cada una de ellas.</p>
       </section>
 
       <details className={`${tarjeta} p-4`}>

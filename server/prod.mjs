@@ -19,6 +19,7 @@ import {
   requireGerenteOAbove,
   requireLiderEquipoOAbove,
   requireSuperAdmin,
+  requireEditarClientes,
 } from "./auth.mjs";
 import { createMarkHandler, getTodayHandler, getAllHandler } from "./attendance.mjs";
 import { listHandler, listEquipoHandler, createHandler, updateHandler, deleteHandler, impersonarHandler } from "./employees.mjs";
@@ -26,6 +27,7 @@ import {
   listHandler as listClientesHandler,
   actualizarObligacionHandler,
   actualizarClienteHandler,
+  editarDatosClienteHandler,
   subirSoporteHandler,
   descargarDocumentoHandler,
 } from "./clientes.mjs";
@@ -131,6 +133,7 @@ api.get("/employees/equipo", requireLiderEquipoOAbove, listEquipoHandler);
 // responsable_id de cada cliente), no solo del rol en sí.
 api.get("/clientes", requireAuth, listClientesHandler);
 api.patch("/clientes/:id", requireAuth, actualizarClienteHandler);
+api.patch("/clientes/:id/datos", requireEditarClientes, editarDatosClienteHandler);
 api.patch("/obligaciones/:id", requireAuth, actualizarObligacionHandler);
 
 // Soportes: multer procesa el multipart ANTES de llegar al handler —

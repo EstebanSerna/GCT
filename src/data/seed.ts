@@ -9,6 +9,7 @@ export interface Usuario {
   iniciales: string;
   usuario: string; // correo con el que inicia sesión
   fotoBase64?: string | null;
+  editaClientes?: boolean;
 }
 
 export type EstadoObligacion = "pendiente" | "presentado" | "pagado";

@@ -192,6 +192,18 @@ const MIGRATIONS = [
   `ALTER TABLE tareas ADD COLUMN IF NOT EXISTS iniciada_en TIMESTAMPTZ`,
   `ALTER TABLE tareas DROP CONSTRAINT IF EXISTS tareas_estado_check`,
   `ALTER TABLE tareas ADD CONSTRAINT tareas_estado_check CHECK (estado IN ('pendiente','recibida','en_progreso','completada','cancelada'))`,
+  // Quién puede corregir datos de clientes lo decide el super admin, cuenta por cuenta.
+  `ALTER TABLE employees ADD COLUMN IF NOT EXISTS edita_clientes BOOLEAN NOT NULL DEFAULT false`,
+  // Rastro de las correcciones a los datos de un cliente.
+  `CREATE TABLE IF NOT EXISTS cliente_cambios (
+    id SERIAL PRIMARY KEY,
+    cliente_id INTEGER NOT NULL REFERENCES clientes(id) ON DELETE CASCADE,
+    employee_id INTEGER REFERENCES employees(id) ON DELETE SET NULL,
+    campo TEXT NOT NULL,
+    antes TEXT,
+    despues TEXT,
+    creado_en TIMESTAMPTZ NOT NULL DEFAULT now()
+  )`,
   ...MIGRACIONES_CONTABILIDAD,
 ];
 

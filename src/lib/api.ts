@@ -19,6 +19,8 @@ export interface ApiEmpleado {
   fotoBase64: string | null;
   activo: boolean;
   coordinadorId: number | null;
+  /** Autorizado para editar datos de clientes (el super admin siempre). */
+  editaClientes?: boolean;
 }
 
 // El propio empleado nunca ve distancia/rango de la oficina — eso es solo
@@ -128,6 +130,13 @@ export type CambiosTarea = Partial<{
   estado: EstadoTarea;
   notaCierre: string;
 }>;
+
+export interface DatosCliente {
+  nombre: string;
+  nit: string;
+  regimen: string;
+  ciudad: string;
+}
 
 export interface ApiCliente {
   id: string;
@@ -262,7 +271,7 @@ export const api = {
 
   actualizarEmpleado(
     id: number,
-    input: { activo?: boolean; rol?: Exclude<Rol, "super_admin">; password?: string; coordinadorId?: number | null }
+    input: { activo?: boolean; rol?: Exclude<Rol, "super_admin">; password?: string; coordinadorId?: number | null; editaClientes?: boolean }
   ) {
     return request<{ employee: ApiEmpleado }>(`/api/employees/${id}`, {
       method: "PATCH",
@@ -292,6 +301,11 @@ export const api = {
   },
 
   /** Reasigna el responsable de un cliente (repartir carga de trabajo). */
+  /** Cuentas autorizadas: corrigen los datos básicos de un cliente. */
+  editarDatosCliente(id: string, datos: DatosCliente) {
+    return request<{ datos: DatosCliente & { id: string } }>(`/api/clientes/${id}/datos`, { method: "PATCH", body: JSON.stringify(datos) });
+  },
+
   reasignarCliente(id: string, responsableId: number | null) {
     return request<{ cliente: ApiCliente }>(`/api/clientes/${id}`, {
       method: "PATCH",

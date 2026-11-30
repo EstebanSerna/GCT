@@ -1,4 +1,5 @@
 import { getPool } from "./db.mjs";
+import { digitoVerificacion } from "./contabilidad/comun.mjs";
 import { subirArchivo, urlDescarga } from "./storage.mjs";
 
 const ESTADOS_OBLIGACION = ["pendiente", "presentado", "pagado"];
@@ -249,6 +250,82 @@ export async function descargarDocumentoHandler(req, res) {
 
   const url = await urlDescarga(documento.storage_key, documento.nombre_archivo);
   res.json({ url });
+}
+
+/** "900.123.456 - 8" → "900123456-8", comprobando el dígito de verificación. */
+function leerNit(valor) {
+  const limpio = String(valor ?? "").replace(/[\s.]/g, "");
+  const partes = limpio.match(/^(\d{5,15})(?:-(\d))?$/);
+  if (!partes) return { error: "Escribe el NIT o documento solo con números (el dígito de verificación va después de un guion)." };
+  const [, numero, dv] = partes;
+  if (dv !== undefined && digitoVerificacion(numero) !== dv) {
+    return { error: `El dígito de verificación no corresponde: para ${numero} es ${digitoVerificacion(numero)}.` };
+  }
+  return { nit: limpio };
+}
+
+const CAMPOS_EDITABLES = { nombre: 200, nit: 20, regimen: 120, ciudad: 80 };
+
+/** PATCH /api/clientes/:id/datos — cuentas autorizadas corrigen nombre, NIT, régimen o ciudad. */
+export async function editarDatosClienteHandler(req, res) {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id)) {
+    res.status(400).json({ error: "ID inválido." });
+    return;
+  }
+  const db = getPool();
+  const { rows } = await db.query("SELECT * FROM clientes WHERE id = $1", [id]);
+  const actual = rows[0];
+  if (!actual) {
+    res.status(404).json({ error: "Cliente no encontrado." });
+    return;
+  }
+
+  const cambios = [];
+  for (const [campo, maximo] of Object.entries(CAMPOS_EDITABLES)) {
+    if (req.body?.[campo] === undefined) continue;
+    let valor = String(req.body[campo] ?? "").trim();
+    if (valor.length > maximo) {
+      res.status(400).json({ error: `El campo ${campo} es demasiado largo.` });
+      return;
+    }
+    if (valor === (actual[campo] ?? "")) continue;
+    if (campo === "nombre" && valor.length < 3) {
+      res.status(400).json({ error: "Escribe el nombre del cliente." });
+      return;
+    }
+    if (campo === "nit") {
+      const { nit, error } = leerNit(valor);
+      if (error) {
+        res.status(400).json({ error });
+        return;
+      }
+      valor = nit;
+      if (valor === (actual.nit ?? "")) continue;
+      // Dos clientes con el mismo NIT confundirían la carga de sus documentos.
+      const numero = valor.split("-")[0];
+      const { rows: otros } = await db.query(
+        "SELECT nombre FROM clientes WHERE id <> $1 AND split_part(regexp_replace(COALESCE(nit,''), '[^0-9-]', '', 'g'), '-', 1) = $2 LIMIT 1",
+        [id, numero]
+      );
+      if (otros[0]) {
+        res.status(409).json({ error: `Ese NIT ya está registrado en ${otros[0].nombre}.` });
+        return;
+      }
+    }
+    cambios.push([campo, actual[campo] ?? "", valor]);
+  }
+
+  for (const [campo, antes, despues] of cambios) {
+    // "campo" sale de la lista fija de arriba, nunca de lo que envía el navegador.
+    await db.query(`UPDATE clientes SET ${campo} = $1 WHERE id = $2`, [despues || null, id]);
+    await db.query("INSERT INTO cliente_cambios (cliente_id, employee_id, campo, antes, despues) VALUES ($1,$2,$3,$4,$5)", [
+      id, req.employee.id, campo, antes, despues,
+    ]);
+  }
+  const { rows: nuevo } = await db.query("SELECT * FROM clientes WHERE id = $1", [id]);
+  const datos = publicCliente(nuevo[0]);
+  res.json({ datos: { id: datos.id, nombre: datos.nombre, nit: datos.nit, regimen: datos.regimen, ciudad: datos.ciudad } });
 }
 
 /** PATCH /api/clientes/:id — hoy solo reasigna el responsable (para repartir

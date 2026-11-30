@@ -17,6 +17,7 @@ function publicEmployee(row) {
     fotoBase64: row.foto_base64,
     activo: row.activo,
     coordinadorId: row.coordinador_id ?? null,
+    editaClientes: row.rol === "super_admin" || row.edita_clientes === true,
   };
 }
 
@@ -42,7 +43,7 @@ export async function listEquipoHandler(req, res) {
         "SELECT id, nombre, email, rol, iniciales, activo, coordinador_id FROM employees WHERE activo = true AND rol IS DISTINCT FROM 'super_admin' AND coordinador_id = $1 ORDER BY nombre ASC",
         [req.employee.id]
       );
-  res.json({ employees: rows.map((r) => ({ ...publicEmployee(r), fotoBase64: undefined })) });
+  res.json({ employees: rows.map((r) => ({ ...publicEmployee(r), fotoBase64: undefined, editaClientes: undefined })) });
 }
 
 /** POST /api/employees — super admin crea una cuenta directamente (ya aprobada). */
@@ -93,8 +94,13 @@ export async function updateHandler(req, res) {
     return;
   }
 
-  const { activo, rol, password, coordinadorId } = req.body ?? {};
+  const { activo, rol, password, coordinadorId, editaClientes } = req.body ?? {};
   const db = getPool();
+
+  if (typeof editaClientes === "boolean") {
+    await db.query("UPDATE employees SET edita_clientes = $1 WHERE id = $2", [editaClientes, id]);
+    console.log(`[gct] ${req.employee.email} ${editaClientes ? "autorizó" : "retiró"} la edición de clientes a la cuenta ${id}.`);
+  }
 
   if (typeof activo === "boolean") {
     await db.query("UPDATE employees SET activo = $1 WHERE id = $2", [activo, id]);

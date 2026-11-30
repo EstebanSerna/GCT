@@ -254,6 +254,21 @@ function FilaEmpleado({
     }
   }
 
+  async function cambiarEdicionClientes() {
+    const dar = !emp.editaClientes;
+    const nombre = formatoNombre(emp.nombre);
+    if (!window.confirm(dar ? `¿Permitir que ${nombre} edite datos de clientes?` : `¿Quitarle a ${nombre} el permiso de editar datos de clientes?`)) return;
+    setOcupado(true);
+    try {
+      const { employee } = await api.actualizarEmpleado(emp.id, { editaClientes: dar });
+      onCambiado(employee);
+    } catch (err) {
+      window.alert(err instanceof ApiError ? err.message : "No se pudo cambiar el permiso.");
+    } finally {
+      setOcupado(false);
+    }
+  }
+
   async function resetPassword() {
     const nueva = window.prompt(
       `Nueva contraseña para ${emp.nombre}\n(mínimo 8 caracteres, con mayúscula, minúscula, número y símbolo):`
@@ -299,7 +314,7 @@ function FilaEmpleado({
           </p>
         </div>
       </div>
-      <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
+      <div className="flex max-w-full flex-wrap items-center justify-end gap-1.5">
         {puedeAsignarCoordinador && opcionesCoordinador.length > 0 && (
           <div className="relative">
             <button
@@ -350,6 +365,22 @@ function FilaEmpleado({
             <option value="lider_equipo">Líder de equipo</option>
             <option value="gerente">Gerente</option>
           </select>
+        )}
+        {emp.activo && emp.rol && emp.rol !== "super_admin" && (
+          <button
+            type="button"
+            onClick={cambiarEdicionClientes}
+            disabled={ocupado}
+            aria-pressed={emp.editaClientes === true}
+            className={`rounded-full border px-2.5 py-1 text-[11px] font-semibold disabled:opacity-50 ${
+              emp.editaClientes
+                ? "border-folio-green/40 bg-folio-green/10 text-folio-green"
+                : "border-ink/15 bg-white text-ash hover:border-magenta/40 hover:text-magenta-deep"
+            }`}
+            title="Permiso para editar nombre, NIT, régimen y ciudad de los clientes"
+          >
+            {emp.editaClientes ? "✓ Edita clientes" : "No edita clientes"}
+          </button>
         )}
         {emp.activo && emp.rol && emp.rol !== "super_admin" && (
           <button

@@ -26,6 +26,7 @@ function publicEmployee(row) {
     telefono: row.telefono,
     fotoBase64: row.foto_base64,
     activo: row.activo,
+    editaClientes: row.rol === "super_admin" || row.edita_clientes === true,
   };
 }
 
@@ -196,6 +197,17 @@ export const requireGerenteOAbove = requireRoles(["gerente", "super_admin"]);
 
 /** Líder de equipo, gerente o super admin. */
 export const requireLiderEquipoOAbove = requireRoles(["lider_equipo", "gerente", "super_admin"]);
+
+/** El super admin y las cuentas que él haya autorizado para editar datos de clientes. */
+export async function requireEditarClientes(req, res, next) {
+  await requireAuth(req, res, () => {
+    if (!req.employee.editaClientes) {
+      res.status(403).json({ error: "No tienes permiso para editar datos de clientes." });
+      return;
+    }
+    next();
+  });
+}
 
 /** Solo super admin. */
 export const requireSuperAdmin = requireRoles(["super_admin"]);

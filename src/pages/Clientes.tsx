@@ -17,7 +17,9 @@ import {
   Download,
   RotateCcw,
   FileText,
+  Pencil,
 } from "lucide-react";
+import { EditarCliente } from "../components/EditarCliente";
 import { useApp } from "../context/AppContext";
 import { Stamp } from "../components/Stamp";
 import type { Cliente, Obligacion, Documento } from "../data/seed";
@@ -206,7 +208,9 @@ export default function Clientes() {
 }
 
 function DetalleCliente({ cliente, hoy, onVolver }: { cliente: Cliente; hoy: Date; onVolver: () => void }) {
-  const { usuarios, actualizarEstadoObligacion, subirSoporteObligacion } = useApp();
+  const { usuarios, usuarioActual, actualizarEstadoObligacion, subirSoporteObligacion } = useApp();
+  const [editando, setEditando] = useState(false);
+  const puedeEditar = usuarioActual?.editaClientes === true;
   const proxima = proximaPendiente(cliente);
   const pendientes = cliente.obligaciones.filter((o) => o.estado === "pendiente").length;
   const cumple = proximaFechaAnual(cliente.contacto.fechaNacimiento, hoy);
@@ -245,6 +249,15 @@ function DetalleCliente({ cliente, hoy, onVolver }: { cliente: Cliente; hoy: Dat
           <p className="mt-1 text-sm text-ash">
             {cliente.regimen} · {cliente.ciudad}
           </p>
+          {puedeEditar && !editando && (
+            <button
+              type="button"
+              onClick={() => setEditando(true)}
+              className="mt-2 inline-flex items-center gap-1.5 rounded-full border border-ink/15 bg-white/80 px-3 py-1 text-xs font-semibold text-ink hover:border-magenta/40 hover:text-magenta-deep"
+            >
+              <Pencil size={11} /> Editar datos y NIT
+            </button>
+          )}
         </div>
         <span
           className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border-[1.5px] ${cartera.ring} bg-white/40 px-3 py-1 font-mono text-xs uppercase tracking-wide ${cartera.text}`}
@@ -252,6 +265,8 @@ function DetalleCliente({ cliente, hoy, onVolver }: { cliente: Cliente; hoy: Dat
           <span className={`h-1.5 w-1.5 rounded-full ${cartera.dot}`} /> {cartera.label}
         </span>
       </div>
+
+      {editando && <EditarCliente cliente={cliente} onCerrar={() => setEditando(false)} />}
 
       {/* Contacto y relación */}
       <div className="mt-6 grid grid-cols-1 gap-3 sm:grid-cols-2">

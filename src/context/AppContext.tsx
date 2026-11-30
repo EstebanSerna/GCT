@@ -12,6 +12,7 @@ import {
   type ApiTarea,
   type NuevaTarea,
   type CambiosTarea,
+  type DatosCliente,
   type Rol,
 } from "../lib/api";
 import { formatoNombre } from "../lib/texto";
@@ -42,6 +43,7 @@ function aUsuario(emp: ApiEmpleado): Usuario {
     iniciales: emp.iniciales,
     usuario: emp.email,
     fotoBase64: emp.fotoBase64,
+    editaClientes: emp.editaClientes,
   };
 }
 
@@ -62,6 +64,7 @@ interface AppState {
    * presentado/pagado exige el soporte, ver subirSoporteObligacion. */
   actualizarEstadoObligacion: (obligacionId: string, estado: "pendiente") => Promise<{ ok: boolean; error?: string }>;
   reasignarResponsable: (clienteId: string, responsableId: number | null) => Promise<{ ok: boolean; error?: string }>;
+  editarDatosCliente: (clienteId: string, datos: DatosCliente) => Promise<{ ok: boolean; error?: string }>;
   subirSoporteObligacion: (
     obligacionId: string,
     estado: "presentado" | "pagado",
@@ -254,6 +257,18 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }
   }
 
+  async function editarDatosCliente(clienteId: string, datos: DatosCliente) {
+    try {
+      const { datos: guardados } = await api.editarDatosCliente(clienteId, datos);
+      setClientes((prev) =>
+        prev.map((c) => (c.id === clienteId ? { ...c, ...guardados, nombre: formatoNombre(guardados.nombre) } : c))
+      );
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : "No se pudieron guardar los datos." };
+    }
+  }
+
   async function reasignarResponsable(clienteId: string, responsableId: number | null) {
     const anterior = clientes;
     setClientes((prev) => prev.map((c) => (c.id === clienteId ? { ...c, responsableId: responsableId === null ? null : String(responsableId) } : c)));
@@ -316,6 +331,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         actualizarEstadoObligacion,
         subirSoporteObligacion,
         reasignarResponsable,
+        editarDatosCliente,
         tareas,
         crearTarea,
         actualizarTarea,

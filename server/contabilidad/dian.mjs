@@ -242,7 +242,7 @@ function desgloseDelDocumento(desglose, iva) {
 
 async function leerDocumentos(db, clienteId) {
   const { rows } = await db.query(
-    `SELECT d.*, to_char(d.fecha, 'YYYY-MM-DD') AS fecha_txt, f.desglose
+    `SELECT d.*, to_char(d.fecha, 'YYYY-MM-DD') AS fecha_txt, f.desglose, (f.desglose IS NOT NULL AND f.xml_key IS NULL) AS desglose_pdf
      FROM contab_dian_documentos d
      LEFT JOIN contab_facturas f ON f.cliente_id = d.cliente_id AND f.cufe = lower(d.cufe)
      WHERE d.cliente_id = $1 ORDER BY d.fecha, d.id`,
@@ -265,6 +265,7 @@ async function leerDocumentos(db, clienteId) {
     otros: aCentavos(r.otros),
     total: aCentavos(r.total),
     ...desgloseDelDocumento(r.desglose, aCentavos(r.iva)),
+    delPdf: r.desglose_pdf === true,
     omitido: r.omitido,
     comprobanteId: r.comprobante_id,
   }));
@@ -291,12 +292,35 @@ function proponerDocumento(d, contexto, cuentaElegida) {
 function avisosDelDocumento(d, eventos) {
   const avisos = [];
   if (d.facturaNoCoincide) avisos.push("El IVA de la factura subida no coincide con el de la DIAN: revisar.");
+  if (d.delPdf && d.desglose) avisos.push("IVA por tarifa leído del PDF: confirmar contra la factura.");
   // El reporte no dice a qué factura responde cada evento: se cruza por proveedor y fecha.
   if (d.clase === "compra" && d.formaPago === "2" && !eventos.some((e) => e.tercero === d.tercero && e.fecha >= d.fecha)) {
     avisos.push("Compra a crédito sin acuse en los reportes cargados.");
   }
   if (d.otros) avisos.push("Trae otros impuestos o retenciones: revisar.");
   return avisos;
+}
+
+/** Todos los documentos guardados, para saber de cuál es un PDF que se sube. */
+export async function documentosConocidos(req, res) {
+  const { rows } = await getPool().query(
+    `SELECT cufe, tipo, grupo, prefijo, folio, to_char(fecha, 'YYYY-MM-DD') AS fecha, tercero_documento, tercero_nombre, iva, consumo, total
+     FROM contab_dian_documentos WHERE cliente_id = $1 ORDER BY fecha DESC, id DESC LIMIT $2`,
+    [req.empresa.id, MAX_FILAS]
+  );
+  res.json({
+    documentos: rows.flatMap((r) => {
+      const clase = claseDe(r.tipo, r.grupo);
+      if (clase === "evento" || clase === "nomina") return [];
+      return [
+        {
+          cufe: r.cufe, referencia: `${r.prefijo ?? ""}${r.folio ?? ""}`, fecha: r.fecha, tercero: r.tercero_documento, nombre: r.tercero_nombre,
+          emitida: ["venta", "nota_venta", "soporte"].includes(clase), nota: clase.startsWith("nota_"),
+          iva: aCentavos(r.iva), consumo: aCentavos(r.consumo), total: aCentavos(r.total),
+        },
+      ];
+    }),
+  });
 }
 
 export async function listarDocumentos(req, res) {
@@ -322,6 +346,7 @@ export async function listarDocumentos(req, res) {
         nombre: d.nombre,
         iva: d.iva / 100,
         conFactura: d.desglose !== null,
+        delPdf: d.delPdf && d.desglose !== null,
         tarifas: d.iva > 0 ? (ivaPorTarifa(d)?.map((t) => ({ tarifa: t.tarifa, base: t.base / 100, valor: t.valor / 100 })) ?? null) : [],
         consumo: d.consumo / 100,
         total: d.total / 100,

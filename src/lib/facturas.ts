@@ -24,6 +24,8 @@ export interface Factura {
   /** Valor de las líneas que no causan IVA (excluidas o no gravadas). */
   sinIva: number;
   total: number;
+  /** "pdf" cuando el IVA se leyó de un PDF y no del XML. */
+  origen?: "pdf";
   /** Los archivos originales, para guardarlos en la nube. */
   xml?: Adjunto;
   pdf?: Adjunto;
@@ -36,6 +38,8 @@ export interface Adjunto {
 
 export interface LecturaFacturas {
   facturas: Factura[];
+  /** PDF que llegaron sin su XML. */
+  pdfs: Adjunto[];
   problemas: { archivo: string; motivo: string }[];
 }
 
@@ -213,7 +217,7 @@ export async function leerFacturas(archivos: { name: string; size: number; array
       const entradas = Object.entries(dentro).map(([ruta, contenido]) => ({ ruta: `${nombre} › ${ruta.split("/").pop()}`, contenido }));
       const pdfs = entradas.filter((e) => /\.pdf$/i.test(e.ruta));
       const resto = entradas.filter((e) => !pdfs.includes(e));
-      if (!resto.length) problemas.push({ archivo: nombre, motivo: "El ZIP no trae el XML de la factura." });
+      if (!resto.length && !pdfs.length) problemas.push({ archivo: nombre, motivo: "El ZIP no trae facturas." });
       const salidas = resto.flatMap((e) => procesar(e.ruta, e.contenido, nivel + 1));
       // Un ZIP con una sola factura y un solo PDF: van juntos aunque se llamen distinto.
       if (resto.length === 1 && salidas.length === 1 && pdfs.length === 1) salidas[0].pdf ??= { nombre: pdfs[0].ruta, bytes: pdfs[0].contenido };
@@ -236,13 +240,14 @@ export async function leerFacturas(archivos: { name: string; size: number; array
   }
   const facturas = [...porCufe.values()];
   const limpio = (t: string) => t.toLowerCase().replace(/[^a-z0-9]/g, "");
+  const pdfs: Adjunto[] = [];
   for (const p of sueltos) {
     const nombre = sinExtension(p.ruta);
     const candidatas = facturas.filter((f) => sinExtension(f.xml!.nombre) === nombre);
     const porNumero = facturas.filter((f) => limpio(f.numero).length >= 4 && limpio(nombre).includes(limpio(f.numero)));
     const destino = candidatas.length === 1 ? candidatas[0] : porNumero.length === 1 ? porNumero[0] : undefined;
     if (destino) destino.pdf ??= { nombre: p.ruta, bytes: p.bytes };
-    else problemas.push({ archivo: p.ruta, motivo: "PDF sin relacionar: súbelo junto con su XML, o en el mismo ZIP." });
+    else pdfs.push({ nombre: p.ruta, bytes: p.bytes });
   }
-  return { facturas, problemas };
+  return { facturas, pdfs, problemas };
 }

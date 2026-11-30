@@ -39,11 +39,13 @@ function leerDatos(cuerpo) {
   if (!desglose || !/^[0-9a-z-]{3,200}$/.test(cufe) || !numero || !TIPOS.has(d.tipo) || !esValor(d.total)) {
     throw new ErrorContable(400, "Los datos de la factura no son válidos.");
   }
+  return { ...camposComunes(d), cufe, numero, desglose };
+}
+
+function camposComunes(d) {
   const parte = (v) => texto(v).replace(/[^0-9A-Za-z]/g, "").slice(0, 20);
   const nombre = (v) => texto(v).replace(/\s+/g, " ").slice(0, 200);
   return {
-    cufe,
-    numero,
     tipo: d.tipo,
     fecha: leerFecha(texto(d.fecha)),
     emisor: parte(d.emisor),
@@ -52,50 +54,109 @@ function leerDatos(cuerpo) {
     receptorNombre: nombre(d.receptorNombre) || parte(d.receptor),
     moneda: texto(d.moneda).slice(0, 5) || "COP",
     total: d.total,
-    desglose,
   };
+}
+
+const huella = (buffer) => createHash("sha256").update(buffer).digest("hex").slice(0, 40);
+
+/** Datos de un PDF sin XML: puede no saberse de qué documento es. */
+function leerDatosPdf(cuerpo, huellaPdf) {
+  let d;
+  try {
+    d = JSON.parse(cuerpo?.datos);
+  } catch {
+    d = null;
+  }
+  const numero = texto(d?.numero).slice(0, 60);
+  const desglose = d?.desglose == null ? null : leerDesglose(d.desglose);
+  const cufe = texto(d?.cufe).toLowerCase();
+  const cufeMalo = cufe !== "" && (!/^[0-9a-z-]{3,200}$/.test(cufe) || cufe.startsWith("pdf-"));
+  if (!d || !numero || !TIPOS.has(d.tipo) || !esValor(d.total) || (d.desglose != null && !desglose) || cufeMalo) {
+    throw new ErrorContable(400, "Los datos de la factura no son válidos.");
+  }
+  // Sin CUFE, el PDF se identifica por su contenido y no lleva IVA.
+  return { ...camposComunes(d), cufe: cufe || `pdf-${huellaPdf}`, numero, desglose: cufe ? desglose : null };
 }
 
 /** Nombre con el que se descarga: "FV100 Proveedor SAS.xml". */
 const nombreArchivo = (f, extension) => `${f.numero} ${f.emisorNombre}`.replace(/[\\/:*?"<>|\u0000-\u001f]+/g, " ").trim().slice(0, 120) + extension;
 
-/** POST …/facturas (multipart: datos, xml y, si se tiene, pdf). */
+/**
+ * POST …/facturas (multipart: datos y xml, pdf o ambos). Lo ya guardado no se
+ * reemplaza: solo se completa (el XML o el PDF que faltaba, o el documento al
+ * que pertenece un PDF suelto).
+ */
 export async function guardarFactura(req, res) {
-  const f = leerDatos(req.body);
-  const xml = req.files?.xml?.[0];
+  const xml = req.files?.xml?.[0] ?? null;
   const pdf = req.files?.pdf?.[0] ?? null;
-  if (!xml) throw new ErrorContable(400, "Falta el XML de la factura.");
-  if (!xml.buffer.toString("latin1").toLowerCase().includes(f.cufe)) throw new ErrorContable(400, "El XML no corresponde a esa factura.");
+  if (!xml && !pdf) throw new ErrorContable(400, "Falta el archivo de la factura.");
   if (pdf && pdf.buffer.subarray(0, 5).toString("latin1") !== "%PDF-") throw new ErrorContable(400, "El PDF de la factura no es un PDF válido.");
+  const huellaPdf = pdf ? huella(pdf.buffer) : null;
+  const f = xml ? leerDatos(req.body) : leerDatosPdf(req.body, huellaPdf);
+  if (xml && !xml.buffer.toString("latin1").toLowerCase().includes(f.cufe)) throw new ErrorContable(400, "El XML no corresponde a esa factura.");
   const nit = nitDeEmpresa(req.empresa);
-  if (nit && f.emisor !== nit && f.receptor !== nit) throw new ErrorContable(400, `La factura ${f.numero} no es de este cliente.`);
-
-  const db = getPool();
-  const clave = `facturas/${req.empresa.id}/${f.fecha?.slice(0, 7) ?? "sin-fecha"}/${createHash("sha256").update(f.cufe).digest("hex").slice(0, 40)}`;
-  const { rows: antes } = await db.query("SELECT id, pdf_key FROM contab_facturas WHERE cliente_id = $1 AND cufe = $2", [req.empresa.id, f.cufe]);
-  if (antes[0]) {
-    // Lo guardado no se reemplaza; solo se completa con el PDF si faltaba.
-    if (!pdf || antes[0].pdf_key) return res.json({ estado: "ya_estaba" });
-    await subirArchivo(`${clave}.pdf`, pdf.buffer, "application/pdf");
-    await db.query("UPDATE contab_facturas SET pdf_key = $2, pdf_nombre = $3, tamano_bytes = tamano_bytes + $4 WHERE id = $1", [
-      antes[0].id, `${clave}.pdf`, nombreArchivo(f, ".pdf"), pdf.size,
-    ]);
-    return res.json({ estado: "completada" });
+  if (nit && (xml || f.emisor || f.receptor) && f.emisor !== nit && f.receptor !== nit) {
+    throw new ErrorContable(400, `La factura ${f.numero} no es de este cliente.`);
   }
 
-  await subirArchivo(`${clave}.xml`, xml.buffer, "application/xml");
-  if (pdf) await subirArchivo(`${clave}.pdf`, pdf.buffer, "application/pdf");
+  const db = getPool();
+  const buscar = async (cufe) =>
+    (await db.query("SELECT id, cufe, xml_key, pdf_key, desglose FROM contab_facturas WHERE cliente_id = $1 AND cufe = $2", [req.empresa.id, cufe])).rows[0];
+  const sinRelacionar = f.cufe.startsWith("pdf-");
+  let antes = await buscar(f.cufe);
+  // Un PDF que estaba suelto pasa a ser el de esta factura.
+  if (!antes && huellaPdf && !sinRelacionar) antes = await buscar(`pdf-${huellaPdf}`);
+  if (!antes && sinRelacionar) {
+    const { rows } = await db.query("SELECT 1 FROM contab_facturas WHERE cliente_id = $1 AND pdf_huella = $2 LIMIT 1", [req.empresa.id, huellaPdf]);
+    if (rows[0]) return res.json({ estado: "ya_estaba" });
+  }
+
+  const clave = `facturas/${req.empresa.id}/${f.fecha?.slice(0, 7) ?? "sin-fecha"}/${huella(f.cufe)}`;
+  const datos = {
+    cufe: f.cufe, numero: f.numero, fecha: f.fecha, tipo: f.tipo, emisor: f.emisor, emisor_nombre: f.emisorNombre,
+    receptor: f.receptor, receptor_nombre: f.receptorNombre, moneda: f.moneda, total: aDecimal(f.total),
+  };
+  const guardarXml = async () => {
+    await subirArchivo(`${clave}.xml`, xml.buffer, "application/xml");
+    return { xml_key: `${clave}.xml`, xml_nombre: nombreArchivo(f, ".xml") };
+  };
+  const guardarPdf = async () => {
+    await subirArchivo(`${clave}.pdf`, pdf.buffer, "application/pdf");
+    return { pdf_key: `${clave}.pdf`, pdf_nombre: nombreArchivo(f, ".pdf"), pdf_huella: huellaPdf };
+  };
+  const desglose = f.desglose ? JSON.stringify(f.desglose) : null;
+
+  if (antes) {
+    const relaciona = antes.cufe !== f.cufe;
+    let cambios = relaciona ? { ...datos } : {};
+    let bytes = 0;
+    if (xml && !antes.xml_key) {
+      // El XML es la factura: sus datos mandan sobre lo que se leyó de un PDF.
+      cambios = { ...cambios, ...datos, desglose, ...(await guardarXml()) };
+      bytes += xml.size;
+    } else if (!antes.xml_key && desglose && !antes.desglose) cambios.desglose = desglose;
+    if (pdf && !antes.pdf_key) {
+      cambios = { ...cambios, ...(await guardarPdf()) };
+      bytes += pdf.size;
+    }
+    const columnas = Object.keys(cambios); // nombres fijos de este archivo, nunca del navegador
+    if (!columnas.length) return res.json({ estado: "ya_estaba" });
+    await db.query(
+      `UPDATE contab_facturas SET ${columnas.map((c, i) => `${c} = $${i + 3}`).join(", ")}, tamano_bytes = tamano_bytes + $2 WHERE id = $1`,
+      [antes.id, bytes, ...columnas.map((c) => cambios[c])]
+    );
+    return res.json({ estado: relaciona ? "relacionada" : "completada" });
+  }
+
+  const fila = {
+    cliente_id: req.empresa.id, ...datos, desglose, ...(xml ? await guardarXml() : {}), ...(pdf ? await guardarPdf() : {}),
+    tamano_bytes: (xml?.size ?? 0) + (pdf?.size ?? 0), subida_por: req.employee.id,
+  };
+  const columnas = Object.keys(fila);
   const { rows } = await db.query(
-    `INSERT INTO contab_facturas
-       (cliente_id, cufe, numero, fecha, tipo, emisor, emisor_nombre, receptor, receptor_nombre, moneda, total, desglose,
-        xml_nombre, xml_key, pdf_nombre, pdf_key, tamano_bytes, subida_por)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)
+    `INSERT INTO contab_facturas (${columnas.join(", ")}) VALUES (${columnas.map((_, i) => `$${i + 1}`).join(", ")})
      ON CONFLICT (cliente_id, cufe) DO NOTHING RETURNING id`,
-    [
-      req.empresa.id, f.cufe, f.numero, f.fecha, f.tipo, f.emisor, f.emisorNombre, f.receptor, f.receptorNombre, f.moneda,
-      aDecimal(f.total), JSON.stringify(f.desglose), nombreArchivo(f, ".xml"), `${clave}.xml`,
-      pdf ? nombreArchivo(f, ".pdf") : null, pdf ? `${clave}.pdf` : null, xml.size + (pdf?.size ?? 0), req.employee.id,
-    ]
+    columnas.map((c) => fila[c])
   );
   res.status(rows[0] ? 201 : 200).json({ estado: rows[0] ? "nueva" : "ya_estaba" });
 }
@@ -128,7 +189,7 @@ export async function listarFacturas(req, res) {
     total: total[0].n,
     hayMas: rows.length > 500,
     facturas: rows.slice(0, 500).map((r) => {
-      const emitida = r.emisor === nit;
+      const emitida = r.emisor !== "" && r.emisor === nit;
       return {
         id: String(r.id),
         numero: r.numero,
@@ -138,8 +199,11 @@ export async function listarFacturas(req, res) {
         tercero: emitida ? r.receptor : r.emisor,
         nombre: emitida ? r.receptor_nombre : r.emisor_nombre,
         total: aCentavos(r.total) / 100,
-        iva: r.desglose.iva.map((t) => ({ tarifa: t.tarifa, base: t.base / 100, valor: t.valor / 100 })),
-        sinIva: r.desglose.sinIva / 100,
+        iva: (r.desglose?.iva ?? []).map((t) => ({ tarifa: t.tarifa, base: t.base / 100, valor: t.valor / 100 })),
+        sinIva: (r.desglose?.sinIva ?? 0) / 100,
+        conDesglose: r.desglose !== null,
+        relacionada: !r.cufe.startsWith("pdf-"),
+        tieneXml: r.xml_key !== null,
         tienePdf: r.pdf_key !== null,
         subidaPor: r.subida_nombre,
         subidaEn: r.subida_en,
@@ -153,7 +217,8 @@ export async function consultarFacturas(req, res) {
   const cufes = req.body?.cufes;
   if (!Array.isArray(cufes) || cufes.length > MAX_CONSULTA) throw new ErrorContable(400, "La consulta no es válida.");
   const { rows } = await getPool().query(
-    `SELECT cufe, numero, to_char(fecha, 'YYYY-MM-DD') AS fecha_txt, tipo, emisor, emisor_nombre, receptor, receptor_nombre, moneda, total, desglose
+    `SELECT cufe, numero, to_char(fecha, 'YYYY-MM-DD') AS fecha_txt, tipo, emisor, emisor_nombre, receptor, receptor_nombre, moneda, total, desglose,
+            xml_key IS NULL AS solo_pdf, pdf_key IS NOT NULL AS tiene_pdf
      FROM contab_facturas WHERE cliente_id = $1 AND cufe = ANY($2::text[])`,
     [req.empresa.id, cufes.map((c) => texto(c).toLowerCase())]
   );
@@ -161,7 +226,7 @@ export async function consultarFacturas(req, res) {
     facturas: rows.map((r) => ({
       cufe: r.cufe, numero: r.numero, fecha: r.fecha_txt ?? "", tipo: r.tipo, emisor: r.emisor, emisorNombre: r.emisor_nombre,
       receptor: r.receptor, receptorNombre: r.receptor_nombre, moneda: r.moneda, total: aCentavos(r.total),
-      iva: r.desglose.iva, sinIva: r.desglose.sinIva,
+      iva: r.desglose?.iva ?? null, sinIva: r.desglose?.sinIva ?? 0, origen: r.solo_pdf ? "pdf" : "xml", tienePdf: r.tiene_pdf,
     })),
   });
 }

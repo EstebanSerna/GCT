@@ -55,7 +55,7 @@ export function balancePorNit(balance: Balance, encabezado: Encabezado): HojaExc
   return { nombre: "Datos", filas, negrillas: 3, anchos: [14, 12, 40, 18, 40, 18, 18, 18, 18] };
 }
 
-const ORIGEN = { factura: "Factura", token: "Deducido del token", sin_separar: "Falta la factura" };
+const ORIGEN = { factura: "Factura", pdf: "Leído del PDF (revisar)", token: "Deducido del token", sin_separar: "Falta la factura" };
 
 /** Resumen por tarifa y detalle documento por documento, para preparar la declaración. */
 export function desgloseDeIva(informe: Preliminar, nombres: Record<string, string>, encabezado: Encabezado): HojaExcel {

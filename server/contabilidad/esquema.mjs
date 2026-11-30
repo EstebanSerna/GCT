@@ -175,4 +175,9 @@ export const MIGRACIONES_CONTABILIDAD = [
     UNIQUE (cliente_id, cufe)
   )`,
   `CREATE INDEX IF NOT EXISTS idx_contab_facturas_cliente ON contab_facturas (cliente_id, fecha)`,
+  // También se guardan facturas de las que solo se tiene el PDF.
+  `ALTER TABLE contab_facturas ALTER COLUMN xml_key DROP NOT NULL`,
+  `ALTER TABLE contab_facturas ALTER COLUMN xml_nombre DROP NOT NULL`,
+  `ALTER TABLE contab_facturas ALTER COLUMN desglose DROP NOT NULL`,
+  `ALTER TABLE contab_facturas ADD COLUMN IF NOT EXISTS pdf_huella TEXT`,
 ];

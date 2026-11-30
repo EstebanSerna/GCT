@@ -7,9 +7,10 @@ import { Upload } from "lucide-react";
 import { contabilidad, mensajeDe, pesos, type DocumentoDian, type EstadoDian, type ListadoDian } from "../../lib/contabilidad";
 import { leerArchivo } from "../../lib/importacion";
 import { formatoNit } from "../../lib/informes";
-import { esDeLaEmpresa, generarPreliminar, leerToken, nitDelCliente, type Lectura } from "../../lib/preliminar";
+import { documentosDelInforme, esDeLaEmpresa, generarPreliminar, leerToken, nitDelCliente, type Lectura } from "../../lib/preliminar";
+import type { DocumentoConocido } from "../../lib/pdf";
 import type { Factura, LecturaFacturas } from "../../lib/facturas";
-import { resumenDeSubida, subirFacturasACliente } from "../../lib/facturasNube";
+import { huboFacturas, resumenDeSubida, subirFacturasACliente } from "../../lib/facturasNube";
 import { InformeDian } from "./InformeDian";
 import { FacturasDian } from "./FacturasDian";
 import { formatoFechaCorta } from "../../lib/obligaciones";
@@ -41,6 +42,9 @@ export default function Dian({ empresaId, cuentas, nombreEmpresa, nitEmpresa }: 
   const [facturas, setFacturas] = useState<Factura[]>([]);
   const [problemas, setProblemas] = useState<LecturaFacturas["problemas"]>([]);
   const [avance, setAvance] = useState("");
+  const [clave, setClave] = useState("");
+  const [conPdf, setConPdf] = useState<Set<string>>(new Set());
+  const marcarPdf = (cufes: string[]) => setConPdf((antes) => new Set([...antes, ...cufes.map((c) => c.toLowerCase())]));
   const informe = useMemo(() => token && generarPreliminar(token.lectura, token.nit, facturas), [token, facturas]);
   const [datos, setDatos] = useState<ListadoDian | null>(null);
   const [mes, setMes] = useState("");
@@ -101,7 +105,11 @@ export default function Dian({ empresaId, cuentas, nombreEmpresa, nitEmpresa }: 
       // Las facturas que ya están en la nube se usan sin volver a subirlas.
       const cufes = lectura.filas.map((f) => String(f["CUFE/CUDE"] ?? "").trim()).filter(Boolean);
       const guardadas = await contabilidad.consultarFacturas(empresaId, cufes);
-      agregarFacturas(guardadas.facturas);
+      // Una factura guardada solo como PDF puede no traer el IVA por tarifa.
+      agregarFacturas(
+        guardadas.facturas.flatMap(({ iva, origen, tienePdf: _, ...f }) => (iva ? [{ ...f, iva, origen: origen === "pdf" ? ("pdf" as const) : undefined }] : []))
+      );
+      marcarPdf(guardadas.facturas.filter((f) => f.tienePdf).map((f) => f.cufe));
     } catch (e) {
       setError(mensajeDe(e));
     } finally {
@@ -113,16 +121,24 @@ export default function Dian({ empresaId, cuentas, nombreEmpresa, nitEmpresa }: 
     setFacturas((antes) => [...new Map([...antes, ...nuevas].map((f) => [f.cufe.toLowerCase(), f])).values()]);
 
   /** Lee las facturas, las guarda en la nube y actualiza el informe. */
-  async function subirFacturas(archivos: File[]) {
+  async function subirFacturas(archivos: File[], destino?: DocumentoConocido) {
     if (!archivos.length) return;
     limpiar();
     setProblemas([]);
     setOcupado("facturas");
     try {
-      const r = await subirFacturasACliente(empresaId, archivos, token?.nit ?? nitDelCliente(nitEmpresa), nombreEmpresa, setAvance);
+      const delToken = informe ? documentosDelInforme(informe) : [];
+      const { documentos } = await contabilidad.documentosConocidos(empresaId);
+      const conocidos = [...new Map([...documentos, ...delToken].map((d) => [d.cufe.toLowerCase(), d])).values()];
+      const r = await subirFacturasACliente({
+        empresaId, archivos, nit: token?.nit ?? nitDelCliente(nitEmpresa), nombreEmpresa, conocidos, clave, destino, alAvanzar: setAvance,
+      });
       setProblemas(r.problemas);
-      if (!r.facturas.length) throw new Error("Ningún archivo trae una factura de este cliente.");
-      agregarFacturas(r.facturas);
+      if (!huboFacturas(r)) throw new Error(r.problemas[0] ? `No se guardó ningún archivo. ${r.problemas[0].motivo}` : "No se encontraron facturas en esos archivos.");
+      // Lo que ya vino de un XML no se reemplaza con lo leído de un PDF.
+      const deXml = new Set(facturas.filter((f) => !f.origen).map((f) => f.cufe.toLowerCase()));
+      agregarFacturas(r.facturas.filter((f) => !f.origen || !deXml.has(f.cufe.toLowerCase())));
+      marcarPdf(r.conPdf);
       if (datos?.meses.length) await cargar(mes);
       setExito(resumenDeSubida(r));
     } catch (e) {
@@ -256,6 +272,9 @@ export default function Dian({ empresaId, cuentas, nombreEmpresa, nitEmpresa }: 
           empresaId={empresaId}
           bloqueado={ocupado !== null}
           onSubir={subirFacturas}
+          clave={clave}
+          onClave={setClave}
+          conPdf={conPdf}
         />
       )}
 
@@ -367,7 +386,7 @@ export default function Dian({ empresaId, cuentas, nombreEmpresa, nitEmpresa }: 
                       {CLASE[d.clase] ?? d.clase} {d.documento} · {formatoFechaCorta(d.fecha)} · NIT {d.tercero}
                       {d.iva > 0 &&
                         (d.tarifas?.length
-                          ? d.tarifas.map((t) => ` · IVA ${t.tarifa}% ${pesos(t.valor)}`).join("") + (d.conFactura ? " (factura)" : "")
+                          ? d.tarifas.map((t) => ` · IVA ${t.tarifa}% ${pesos(t.valor)}`).join("") + (d.delPdf ? " (leído del PDF)" : d.conFactura ? " (factura)" : "")
                           : ` · IVA ${pesos(d.iva)} (falta la factura)`)}
                       {d.comprobante && ` · en ${d.comprobante.referencia}`}
                     </p>

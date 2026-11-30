@@ -16,7 +16,7 @@ import {
   verComprobante,
 } from "./comprobantes.mjs";
 import { ErrorContable } from "./comun.mjs";
-import { cargarReporte, causarDocumentos, listarDocumentos, omitirDocumento } from "./dian.mjs";
+import { cargarReporte, causarDocumentos, documentosConocidos, listarDocumentos, omitirDocumento } from "./dian.mjs";
 import { consultarFacturas, descargarFactura, guardarFactura, listarFacturas } from "./facturas.mjs";
 import { deshacerImportacion, guardarPlantilla, importar, listarImportaciones, listarPlantillas } from "./importar.mjs";
 import { balancePrueba, libroAuxiliar, libroDiario, movimientoPorComprobante } from "./libros.mjs";
@@ -42,6 +42,7 @@ empresa.get("/comprobantes", listarComprobantes);
 empresa.post("/comprobantes", crearComprobante);
 empresa.post("/comprobantes/contabilizar", contabilizarVarios);
 empresa.get("/dian", listarDocumentos);
+empresa.get("/dian/conocidos", documentosConocidos);
 empresa.post("/dian/cargar", cargarReporte);
 empresa.get("/facturas", listarFacturas);
 empresa.post("/facturas", soporte.fields([{ name: "xml", maxCount: 1 }, { name: "pdf", maxCount: 1 }]), guardarFactura);

@@ -38,7 +38,7 @@ export const PLAN: Record<string, string> = {
   "519597": "Impuesto al consumo",
 };
 
-export type OrigenIva = "factura" | "token" | "sin_separar";
+export type OrigenIva = "factura" | "pdf" | "token" | "sin_separar";
 
 export interface Desglose {
   origen: OrigenIva;
@@ -65,7 +65,7 @@ export function desglosar(d: { iva: number; consumo: number; total: number }, fa
     // El redondeo se lo lleva la tarifa de mayor valor, para que cuadre con el token.
     const mayor = [...tarifas].sort((a, b) => b.valor - a.valor)[0];
     if (mayor) mayor.valor += d.iva - suma;
-    return { origen: "factura", tarifas, sinIva: factura.sinIva, porSeparar: 0 };
+    return { origen: factura.origen ?? "factura", tarifas, sinIva: factura.sinIva, porSeparar: 0 };
   }
   if (d.iva === 0) return { origen: "token", tarifas: [], sinIva: base, porSeparar: 0 };
   const tarifa = [19, 5].find((t) => Math.abs(d.iva - (base * t) / 100) <= TOLERANCIA);
@@ -91,6 +91,9 @@ export interface FilaIva {
 }
 
 export interface DetalleIva {
+  cufe: string;
+  /** IVA del documento, en centavos. */
+  iva: number;
   clase: Clase;
   fecha: string;
   referencia: string;
@@ -100,6 +103,15 @@ export interface DetalleIva {
   /** En centavos. */
   consumo: number;
   total: number;
+}
+
+/** Los documentos del token en la forma que usa el lector de PDF. */
+export function documentosDelInforme(informe: Preliminar) {
+  return informe.iva.detalle.map((d) => ({
+    cufe: d.cufe, referencia: d.referencia, fecha: d.fecha, tercero: d.tercero, nombre: d.nombre, iva: d.iva, consumo: d.consumo, total: d.total,
+    emitida: d.clase === "venta" || d.clase === "nota_credito_venta" || d.clase === "soporte" || d.clase === "ajuste_soporte",
+    nota: d.clase.startsWith("nota_credito") || d.clase === "ajuste_soporte",
+  }));
 }
 
 export interface Documento {
@@ -234,6 +246,8 @@ export interface Preliminar {
     resumen: FilaIva[];
     detalle: DetalleIva[];
     conFactura: number;
+    /** De los anteriores, cuántos se leyeron de un PDF. */
+    delPdf: number;
     deducidos: number;
     /** Documentos cuyo IVA todavía no se puede repartir. */
     pendientes: DetalleIva[];
@@ -324,7 +338,7 @@ export function generarPreliminar(lectura: Lectura, nit: string, facturas: Factu
     const factura = buscar(d);
     if (factura) usadas.add(factura);
     const desglose = desglosar(d, factura);
-    detalleIva.push({ clase: d.clase, fecha: d.fecha, referencia: d.referencia, tercero: d.tercero, nombre: d.nombre, desglose, consumo: d.consumo, total: d.total });
+    detalleIva.push({ cufe: d.cufe, iva: d.iva, clase: d.clase, fecha: d.fecha, referencia: d.referencia, tercero: d.tercero, nombre: d.nombre, desglose, consumo: d.consumo, total: d.total });
     nombres.set(d.tercero, d.nombre);
     const base = d.total - d.iva - d.consumo;
     const lineas: { cuenta: string; debito: number; credito: number; valorBase: number }[] = [];
@@ -471,7 +485,8 @@ export function generarPreliminar(lectura: Lectura, nit: string, facturas: Factu
     iva: {
       resumen: resumenIva,
       detalle: detalleIva,
-      conFactura: detalleIva.filter((d) => d.desglose.origen === "factura").length,
+      conFactura: detalleIva.filter((d) => d.desglose.origen === "factura" || d.desglose.origen === "pdf").length,
+      delPdf: detalleIva.filter((d) => d.desglose.origen === "pdf").length,
       deducidos: detalleIva.filter((d) => d.desglose.origen === "token").length,
       pendientes,
       facturasSinDocumento: facturas.filter((f) => !usadas.has(f)).length,

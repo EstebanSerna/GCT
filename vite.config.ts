@@ -11,5 +11,7 @@ export default defineConfig(({ mode }) => {
 
   return {
     plugins: [react(), chatApiPlugin()],
+    // El lector de PDF corre en un hilo aparte, empaquetado como módulo ".js".
+    worker: { format: 'es' },
   }
 })

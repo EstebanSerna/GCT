@@ -2,11 +2,12 @@
 import { useCallback, useEffect, useState } from "react";
 import { Download, Search, Upload } from "lucide-react";
 import { contabilidad, mensajeDe, pesos, type FacturaGuardada, type ListadoFacturas } from "../../lib/contabilidad";
-import { resumenDeSubida, subirFacturasACliente } from "../../lib/facturasNube";
+import { huboFacturas, resumenDeSubida, subirFacturasACliente } from "../../lib/facturasNube";
 import type { LecturaFacturas } from "../../lib/facturas";
 import { formatoFechaCorta } from "../../lib/obligaciones";
 import { nitDelCliente } from "../../lib/preliminar";
 import type { DatosContables } from "./Empresa";
+import { ClavePdf } from "./ClavePdf";
 import { Aviso, Cargando, Vacio, entrada, tarjeta } from "./ui";
 
 const MESES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
@@ -18,6 +19,7 @@ export default function Facturas({ empresaId, nombreEmpresa, nitEmpresa }: Datos
   const [mes, setMes] = useState("");
   const [busqueda, setBusqueda] = useState("");
   const [avance, setAvance] = useState("");
+  const [clave, setClave] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [exito, setExito] = useState<string | null>(null);
   const [problemas, setProblemas] = useState<LecturaFacturas["problemas"]>([]);
@@ -45,9 +47,12 @@ export default function Facturas({ empresaId, nombreEmpresa, nitEmpresa }: Datos
     setProblemas([]);
     setAvance("Leyendo…");
     try {
-      const r = await subirFacturasACliente(empresaId, archivos, nitDelCliente(nitEmpresa), nombreEmpresa, setAvance);
+      const { documentos } = await contabilidad.documentosConocidos(empresaId);
+      const r = await subirFacturasACliente({
+        empresaId, archivos, nit: nitDelCliente(nitEmpresa), nombreEmpresa, conocidos: documentos, clave, alAvanzar: setAvance,
+      });
       setProblemas(r.problemas);
-      if (!r.facturas.length) throw new Error("Ningún archivo trae una factura de este cliente.");
+      if (!huboFacturas(r)) throw new Error(r.problemas[0] ? `No se guardó ningún archivo. ${r.problemas[0].motivo}` : "No se encontraron facturas en esos archivos.");
       setExito(resumenDeSubida(r));
       await cargar({ mes, q: busqueda.trim() });
     } catch (e) {
@@ -73,8 +78,11 @@ export default function Facturas({ empresaId, nombreEmpresa, nitEmpresa }: Datos
         <div className="max-w-xl">
           <h2 className="font-display text-lg font-semibold text-ink">Facturas de {nombreEmpresa}</h2>
           <p className="text-sm text-ash">
-            Sube los ZIP o los XML, con sus PDF. Quedan guardadas en la nube, disponibles para el equipo, y su IVA se usa en el token de la DIAN.
+            Sube ZIP, XML o PDF. Quedan guardados en la nube, disponibles para el equipo, y su IVA se usa en el token de la DIAN.
           </p>
+          <div className="mt-2">
+            <ClavePdf clave={clave} onClave={setClave} />
+          </div>
         </div>
         <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-magenta px-4 py-2 text-sm font-semibold text-white hover:bg-magenta-deep">
           <Upload size={14} /> {avance || "Subir facturas"}
@@ -139,19 +147,27 @@ export default function Facturas({ empresaId, nombreEmpresa, nitEmpresa }: Datos
             {datos.facturas.map((f) => (
               <li key={f.id} className={`${tarjeta} flex flex-wrap items-center justify-between gap-3 p-3.5`}>
                 <div className="min-w-0 flex-1 basis-full sm:basis-0">
-                  <p className="truncate text-sm font-medium text-ink">{f.nombre}</p>
+                  <p className="truncate text-sm font-medium text-ink">{f.nombre || f.numero}</p>
                   <p className="text-xs text-ash">
-                    {TIPO[f.tipo]} {f.numero} · {f.emitida ? "Venta" : "Compra"}
-                    {f.fecha && ` · ${formatoFechaCorta(f.fecha)}`} · NIT {f.tercero}
+                    {TIPO[f.tipo]} {f.numero}
+                    {f.tercero && ` · ${f.emitida ? "Venta" : "Compra"}`}
+                    {f.fecha && ` · ${formatoFechaCorta(f.fecha)}`}
+                    {f.tercero && ` · NIT ${f.tercero}`}
                     {f.iva.filter((t) => t.valor > 0).map((t) => ` · IVA ${t.tarifa}% ${pesos(t.valor)}`)}
                     {f.sinIva > 0 && ` · Sin IVA ${pesos(f.sinIva)}`}
                   </p>
+                  {!f.tieneXml && (
+                    <p className="text-[11px] text-folio-amber">
+                      Solo PDF ·{" "}
+                      {!f.relacionada ? "sin relacionar con la DIAN" : f.conDesglose ? "IVA leído del PDF: revisar" : "sin IVA por tarifa"}
+                    </p>
+                  )}
                   {f.subidaPor && <p className="text-[11px] text-ash-light">Subida por {f.subidaPor}</p>}
                 </div>
-                <p className="font-mono text-sm text-ink">{pesos(f.total)}</p>
+                <p className="font-mono text-sm text-ink">{f.total > 0 ? pesos(f.total) : ""}</p>
                 <div className="flex gap-1.5">
                   {(["pdf", "xml"] as const)
-                    .filter((cual) => cual === "xml" || f.tienePdf)
+                    .filter((cual) => (cual === "xml" ? f.tieneXml : f.tienePdf))
                     .map((cual) => (
                       <button
                         key={cual}

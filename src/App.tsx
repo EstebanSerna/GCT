@@ -1,3 +1,4 @@
+import { Suspense, lazy } from "react";
 import type { ReactNode } from "react";
 import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 import { AppProvider, useApp } from "./context/AppContext";
@@ -23,6 +24,10 @@ import CookiesPolicy from "./pages/Cookies";
 import Terminos from "./pages/Terminos";
 import NoEncontrada from "./pages/NoEncontrada";
 
+// La contabilidad se descarga solo cuando alguien entra a ella.
+const ContabilidadEmpresas = lazy(() => import("./pages/contabilidad/Empresas"));
+const ContabilidadEmpresa = lazy(() => import("./pages/contabilidad/Empresa"));
+
 function Protegida({ children, roles }: { children: ReactNode; roles?: Rol[] }) {
   const { usuarioActual, cargandoSesion } = useApp();
 
@@ -32,7 +37,11 @@ function Protegida({ children, roles }: { children: ReactNode; roles?: Rol[] }) 
   if (!usuarioActual) return <Navigate to="/portal" replace />;
   if (roles && !roles.includes(usuarioActual.rol)) return <Navigate to={rutaInicioPara(usuarioActual.rol)} replace />;
 
-  return <Shell>{children}</Shell>;
+  return (
+    <Shell>
+      <Suspense fallback={<p className="p-10 text-center text-sm text-ash">Cargando…</p>}>{children}</Suspense>
+    </Shell>
+  );
 }
 
 function Rutas() {
@@ -50,6 +59,9 @@ function Rutas() {
       <Route path="/clientes" element={<Protegida><Clientes /></Protegida>} />
       <Route path="/clientes/:id" element={<Protegida><Clientes /></Protegida>} />
       <Route path="/calendario" element={<Protegida><Calendario /></Protegida>} />
+      <Route path="/contabilidad" element={<Protegida><ContabilidadEmpresas /></Protegida>} />
+      <Route path="/contabilidad/:clienteId" element={<Protegida><ContabilidadEmpresa /></Protegida>} />
+      <Route path="/contabilidad/:clienteId/:seccion" element={<Protegida><ContabilidadEmpresa /></Protegida>} />
       <Route path="/portal-clientes" element={<PortalClienteLogin />} />
       <Route path="/portal-clientes/inicio" element={<PortalClienteInicio />} />
       <Route path="/privacidad" element={<Privacidad />} />

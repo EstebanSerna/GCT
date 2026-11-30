@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { ReactNode } from "react";
 import { NavLink, useNavigate } from "react-router-dom";
-import { Menu, X, Fingerprint, ShieldCheck, CalendarDays, Users, Eye, ListChecks } from "lucide-react";
+import { Menu, X, Fingerprint, ShieldCheck, CalendarDays, Users, Eye, ListChecks, BookOpen } from "lucide-react";
 import { useApp } from "../context/AppContext";
 import logo from "../assets/logo-mark.png";
 import { RingMark } from "./Stamp";
@@ -107,6 +107,13 @@ export function Shell({ children }: { children: ReactNode }) {
         className={({ isActive }) => `${linkBase} ${isActive ? linkActive : linkIdle}`}
       >
         <RingMark /> Clientes
+      </NavLink>
+      <NavLink
+        to="/contabilidad"
+        onClick={() => setMenuAbierto(false)}
+        className={({ isActive }) => `${linkBase} ${isActive ? linkActive : linkIdle}`}
+      >
+        <BookOpen size={14} /> Contabilidad
       </NavLink>
       <NavLink
         to="/calendario"

@@ -141,7 +141,7 @@ export function setToken(token: string | null) {
 
 class ApiError extends Error {}
 
-async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
+export async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   const token = getToken();
   const headers = new Headers(options.headers);
   headers.set("Content-Type", "application/json");
@@ -158,7 +158,7 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
 
 // Para subir archivos: sin Content-Type manual, el navegador arma el
 // boundary del multipart solo (por eso no reutiliza request()).
-async function requestFormData<T>(path: string, formData: FormData): Promise<T> {
+export async function requestFormData<T>(path: string, formData: FormData): Promise<T> {
   const token = getToken();
   const headers = new Headers();
   if (token) headers.set("Authorization", `Bearer ${token}`);

@@ -30,6 +30,7 @@ import {
   descargarDocumentoHandler,
 } from "./clientes.mjs";
 import { listarHandler as listarTareasHandler, crearHandler as crearTareaHandler, actualizarHandler as actualizarTareaHandler, historialHandler as historialTareaHandler } from "./tareas.mjs";
+import { contabilidad, cuerpoImportacion, errorContabilidad, RUTA_IMPORTAR } from "./contabilidad/rutas.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const distDir = path.join(__dirname, "..", "dist");
@@ -87,6 +88,9 @@ app.all("/api/chat", createChatHandler({ logger: console }));
 // management. These need a real database, so — unlike /api/chat — they
 // only run in production, not in the local Vite dev server.
 const api = express.Router();
+// Las importaciones contables aceptan cuerpos grandes (va antes del límite
+// general y solo con sesión válida).
+api.use(RUTA_IMPORTAR, cuerpoImportacion);
 // Límite generoso (1mb) porque el registro incluye una foto de perfil en
 // base64 dentro del JSON.
 api.use(express.json({ limit: "1mb" }));
@@ -133,6 +137,10 @@ api.get("/tareas", requireAuth, listarTareasHandler);
 api.post("/tareas", requireLiderEquipoOAbove, crearTareaHandler);
 api.patch("/tareas/:id", requireAuth, actualizarTareaHandler);
 api.get("/tareas/:id/historial", requireAuth, historialTareaHandler);
+
+// Contabilidad por cliente (plan de cuentas, comprobantes, libros, importación).
+api.use("/contabilidad", contabilidad);
+api.use(errorContabilidad);
 
 app.use("/api", api);
 

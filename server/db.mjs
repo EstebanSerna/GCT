@@ -1,10 +1,32 @@
 // Postgres connection + schema migration. Plain JS — see chatHandler.mjs
 // for why (runs unmodified on any Node host, no build step).
 import pg from "pg";
+import { MIGRACIONES_CONTABILIDAD } from "./contabilidad/esquema.mjs";
 
 const { Pool } = pg;
 
 let pool = null;
+
+/** Para pruebas locales: usa otra base (misma interfaz query/connect). */
+export function usarPool(otro) {
+  pool = otro;
+}
+
+/** Ejecuta `fn` dentro de una transacción: todo se aplica o nada. */
+export async function conTransaccion(fn) {
+  const cliente = await getPool().connect();
+  try {
+    await cliente.query("BEGIN");
+    const resultado = await fn(cliente);
+    await cliente.query("COMMIT");
+    return resultado;
+  } catch (err) {
+    await cliente.query("ROLLBACK").catch(() => {});
+    throw err;
+  } finally {
+    cliente.release();
+  }
+}
 
 export function getPool() {
   if (!pool) {
@@ -160,6 +182,7 @@ const MIGRATIONS = [
     creado_en TIMESTAMPTZ NOT NULL DEFAULT now()
   )`,
   `CREATE INDEX IF NOT EXISTS idx_tarea_eventos_tarea ON tarea_eventos (tarea_id, creado_en)`,
+  ...MIGRACIONES_CONTABILIDAD,
 ];
 
 export async function migrate({ logger = console } = {}) {

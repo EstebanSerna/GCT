@@ -6,21 +6,26 @@ import { useApp } from "../context/AppContext";
 import { api, ApiError, type ApiEmpleado, type ApiTarea, type ApiTareaEvento, type CambiosTarea, type EstadoTarea, type PrioridadTarea } from "../lib/api";
 import { formatoNombre } from "../lib/texto";
 import { diasEntreFechas, etiquetaTiempo, formatoFechaCorta } from "../lib/obligaciones";
-import { ARCHIVOS_ACEPTADOS, ESTADO_TAREA_LABEL, MAX_BYTES_ARCHIVO, PRIORIDAD_INFO, estaAbierta, estaVencida, hoyISO, tamanoLegible } from "../lib/tareas";
+import { ARCHIVOS_ACEPTADOS, ESTADO_TAREA_LABEL, MAX_BYTES_ARCHIVO, PRIORIDAD_INFO, estaAbierta, estaVencida, fechaHora, hoyISO, tamanoLegible } from "../lib/tareas";
 import { ArchivosTarea } from "../components/ArchivosTarea";
+import { PasosTarea } from "../components/PasosTarea";
+import { descargarExcel } from "../lib/excel";
+import { informeDeTareas } from "../lib/informeTareas";
 
 interface Asignable {
   id: number;
   nombre: string;
 }
 
-type Vista = "abiertas" | "vencidas" | "completadas" | "canceladas" | "todas";
+type Vista = "abiertas" | "sin_recibir" | "en_proceso" | "vencidas" | "completadas" | "canceladas" | "todas";
 type Resultado = { ok: boolean; error?: string };
 
 const VISTAS: { valor: Vista; etiqueta: string }[] = [
   { valor: "abiertas", etiqueta: "Abiertas" },
+  { valor: "sin_recibir", etiqueta: "Sin recibir" },
+  { valor: "en_proceso", etiqueta: "En proceso" },
   { valor: "vencidas", etiqueta: "Vencidas" },
-  { valor: "completadas", etiqueta: "Completadas" },
+  { valor: "completadas", etiqueta: "Finalizadas" },
   { valor: "canceladas", etiqueta: "Canceladas" },
   { valor: "todas", etiqueta: "Todas" },
 ];
@@ -33,18 +38,15 @@ const ETIQUETA_EVENTO: Record<string, string> = {
   prioridad: "Prioridad",
   fecha: "Fecha límite",
   editada: "Editada",
-  nota: "Nota",
+  nota: "Retroalimentación",
   vista: "Vista por la persona asignada",
+  comentario: "Comentario",
   archivo: "Archivo adjunto",
   archivo_quitado: "Archivo quitado",
 };
 
 const campo =
   "w-full rounded-lg border border-ash-light/50 bg-white px-3 py-2 text-sm text-ink outline-none transition-colors focus:border-magenta disabled:opacity-60";
-
-function fechaHora(iso: string) {
-  return new Date(iso).toLocaleString("es-CO", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
-}
 
 export default function Tareas() {
   const { usuarioActual, clientes, tareas, crearTarea, actualizarTarea, adjuntarATarea } = useApp();
@@ -100,18 +102,33 @@ export default function Tareas() {
 
   const abiertas = tareas.filter(estaAbierta);
   const vencidas = abiertas.filter((t) => estaVencida(t, hoy));
-  const urgentes = abiertas.filter((t) => t.prioridad === "urgente");
+  const sinRecibir = abiertas.filter((t) => t.estado === "pendiente");
+  const enProceso = abiertas.filter((t) => t.estado === "en_progreso");
   const completadas = tareas.filter((t) => t.estado === "completada");
 
   // Una fila por persona (más "sin asignar" si hay), con su carga abierta.
   const cargaPorPersona = useMemo(() => {
     const filas = asignables.map((a) => {
       const suyas = tareas.filter((t) => t.asignadoA === String(a.id) && estaAbierta(t));
-      return { clave: String(a.id), nombre: a.nombre, abiertas: suyas.length, vencidas: suyas.filter((t) => estaVencida(t, hoy)).length };
+      return {
+        clave: String(a.id),
+        nombre: a.nombre,
+        abiertas: suyas.length,
+        vencidas: suyas.filter((t) => estaVencida(t, hoy)).length,
+        sinRecibir: suyas.filter((t) => t.estado === "pendiente").length,
+        enProceso: suyas.filter((t) => t.estado === "en_progreso").length,
+      };
     });
     const sinAsignar = tareas.filter((t) => t.asignadoA === null && estaAbierta(t));
     if (sinAsignar.length > 0) {
-      filas.push({ clave: "sin-asignar", nombre: "Sin asignar", abiertas: sinAsignar.length, vencidas: sinAsignar.filter((t) => estaVencida(t, hoy)).length });
+      filas.push({
+        clave: "sin-asignar",
+        nombre: "Sin asignar",
+        abiertas: sinAsignar.length,
+        vencidas: sinAsignar.filter((t) => estaVencida(t, hoy)).length,
+        sinRecibir: 0,
+        enProceso: 0,
+      });
     }
     return filas;
   }, [asignables, tareas, hoy]);
@@ -125,6 +142,8 @@ export default function Tareas() {
     const q = busqueda.trim().toLowerCase();
     const lista = tareas.filter((t) => {
       if (vista === "abiertas" && !estaAbierta(t)) return false;
+      if (vista === "sin_recibir" && t.estado !== "pendiente") return false;
+      if (vista === "en_proceso" && t.estado !== "en_progreso") return false;
       if (vista === "vencidas" && !estaVencida(t, hoy)) return false;
       if (vista === "completadas" && t.estado !== "completada") return false;
       if (vista === "canceladas" && t.estado !== "cancelada") return false;
@@ -192,20 +211,20 @@ export default function Tareas() {
 
       <div className="mt-6 grid grid-cols-2 gap-2 sm:grid-cols-4 sm:gap-3">
         <div className="rounded-lg border border-ink/10 bg-white/60 p-3 sm:p-4">
-          <p className="font-mono text-xl font-semibold text-ink sm:text-2xl">{abiertas.length}</p>
-          <p className="text-xs text-ash">Abiertas</p>
+          <p className="font-mono text-xl font-semibold text-ink sm:text-2xl">{sinRecibir.length}</p>
+          <p className="text-xs text-ash">Sin recibir</p>
+        </div>
+        <div className="rounded-lg border border-folio-amber/30 bg-folio-amber/5 p-3 sm:p-4">
+          <p className="font-mono text-xl font-semibold text-folio-amber sm:text-2xl">{enProceso.length}</p>
+          <p className="text-xs text-folio-amber">En proceso</p>
         </div>
         <div className="rounded-lg border border-folio-red/30 bg-folio-red/5 p-3 sm:p-4">
           <p className="font-mono text-xl font-semibold text-folio-red sm:text-2xl">{vencidas.length}</p>
           <p className="text-xs text-folio-red">Vencidas</p>
         </div>
-        <div className="rounded-lg border border-folio-amber/30 bg-folio-amber/5 p-3 sm:p-4">
-          <p className="font-mono text-xl font-semibold text-folio-amber sm:text-2xl">{urgentes.length}</p>
-          <p className="text-xs text-folio-amber">Urgentes</p>
-        </div>
         <div className="rounded-lg border border-folio-green/30 bg-folio-green/5 p-3 sm:p-4">
           <p className="font-mono text-xl font-semibold text-folio-green sm:text-2xl">{completadas.length}</p>
-          <p className="text-xs text-folio-green">Completadas</p>
+          <p className="text-xs text-folio-green">Finalizadas</p>
         </div>
       </div>
 
@@ -350,6 +369,8 @@ export default function Tareas() {
                   <span className="truncate text-sm font-medium text-ink">{p.nombre}</span>
                   <span className="shrink-0 font-mono text-xs text-ash">
                     {p.abiertas} abierta{p.abiertas === 1 ? "" : "s"}
+                    {p.sinRecibir > 0 && <span> · {p.sinRecibir} sin recibir</span>}
+                    {p.enProceso > 0 && <span className="text-folio-amber"> · {p.enProceso} en proceso</span>}
                     {p.vencidas > 0 && <span className="text-folio-red"> · {p.vencidas} vencida{p.vencidas === 1 ? "" : "s"}</span>}
                   </span>
                 </button>
@@ -408,9 +429,20 @@ export default function Tareas() {
           </div>
         </div>
 
-        <p className="mt-4 text-sm text-ash">
-          {visibles.length} tarea{visibles.length === 1 ? "" : "s"}
-        </p>
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
+          <p className="text-sm text-ash">
+            {visibles.length} tarea{visibles.length === 1 ? "" : "s"}
+          </p>
+          {visibles.length > 0 && (
+            <button
+              type="button"
+              onClick={() => void descargarExcel(informeDeTareas(visibles), `control-de-tareas-${hoy}.xlsx`)}
+              className="rounded-full border border-ink/15 bg-white/80 px-3.5 py-1.5 text-xs font-semibold text-ink hover:border-magenta/40"
+            >
+              Descargar informe en Excel
+            </button>
+          )}
+        </div>
         <div className="mt-2 flex flex-col gap-2.5">
           {visibles.length === 0 ? (
             <p className="rounded-lg border border-dashed border-ash-light px-5 py-8 text-center text-sm text-ash">
@@ -460,9 +492,11 @@ function TareaFila({
   const [descripcionEdit, setDescripcionEdit] = useState(tarea.descripcion);
 
   const vencida = estaVencida(tarea, hoy);
+  const { usuarioActual } = useApp();
+  const esMia = usuarioActual?.dbId !== undefined && tarea.asignadoA === String(usuarioActual.dbId);
   const estadosPosibles: EstadoTarea[] = tarea.puedeGestionar
-    ? ["pendiente", "en_progreso", "completada", "cancelada"]
-    : ["pendiente", "en_progreso", "completada"];
+    ? ["pendiente", "recibida", "en_progreso", "completada", "cancelada"]
+    : ["pendiente", "recibida", "en_progreso", "completada"];
 
   // El historial se carga al abrir la tarea y se refresca cuando algo cambia.
   useEffect(() => {
@@ -513,9 +547,12 @@ function TareaFila({
                 : "Sin fecha límite"}
             </span>
             {tarea.estado === "completada" && tarea.completadaEn && <span> · hecha el {formatoFechaCorta(tarea.completadaEn.slice(0, 10))}</span>}
-            {estaAbierta(tarea) && tarea.asignadoA !== null && (
+            {tarea.estado === "pendiente" && tarea.asignadoA !== null && (
               <span className={tarea.vistaEn ? "" : "text-folio-amber"}>{tarea.vistaEn ? ` · vista ${fechaHora(tarea.vistaEn)}` : " · sin ver"}</span>
             )}
+            {tarea.recibidaEn && tarea.estado !== "completada" && <span> · recibida {fechaHora(tarea.recibidaEn)}</span>}
+            {tarea.iniciadaEn && tarea.estado === "en_progreso" && <span> · en proceso desde {fechaHora(tarea.iniciadaEn)}</span>}
+            {tarea.comentarios.length > 0 && <span> · {tarea.comentarios.length} comentario{tarea.comentarios.length === 1 ? "" : "s"}</span>}
             {tarea.archivos.length > 0 && (
               <span>
                 {" · "}
@@ -526,6 +563,10 @@ function TareaFila({
         </div>
 
         <div className="flex shrink-0 items-center gap-2">
+          {/* La tarea propia se avanza con sus pasos (y su retroalimentación). */}
+          {esMia ? (
+            <span className="rounded-full bg-ink/5 px-2.5 py-1 text-xs font-medium text-ink">{ESTADO_TAREA_LABEL[tarea.estado]}</span>
+          ) : (
           <select
             aria-label={`Estado de la tarea ${tarea.titulo}`}
             value={tarea.estado}
@@ -544,6 +585,7 @@ function TareaFila({
               </option>
             )}
           </select>
+          )}
           <button
             type="button"
             onClick={onToggle}
@@ -556,6 +598,19 @@ function TareaFila({
       </div>
 
       {error && <p className="px-4 pb-3 text-xs text-folio-red sm:px-5">{error}</p>}
+
+      {tarea.estado === "completada" && tarea.notaCierre && !expandida && !esMia && (
+        <p className="mx-4 mb-3 rounded-lg border border-folio-green/20 bg-folio-green/5 px-3 py-2 text-xs text-ink/80 sm:mx-5">
+          <span className="font-semibold">Retroalimentación:</span> {tarea.notaCierre}
+        </p>
+      )}
+
+      {/* Quien ejecuta ve sus pasos siempre; quien gestiona, al abrir el detalle. */}
+      {(esMia || expandida) && (
+        <div className="px-4 pb-4 sm:px-5">
+          <PasosTarea tarea={tarea} />
+        </div>
+      )}
 
       {expandida && (
         <div className="grid grid-cols-1 gap-5 border-t border-ink/10 px-4 py-4 sm:px-5 md:grid-cols-2">
@@ -631,11 +686,6 @@ function TareaFila({
               </>
             )}
             <ArchivosTarea tarea={tarea} />
-            {tarea.notaCierre && (
-              <p className="rounded-lg border border-folio-green/20 bg-folio-green/5 px-3 py-2 text-xs text-ink/80">
-                <span className="font-medium">Nota de cierre:</span> {tarea.notaCierre}
-              </p>
-            )}
             <p className="font-mono text-[11px] text-ash">
               Creada {fechaHora(tarea.creadaEn)}
               {tarea.creadoPorNombre && ` por ${formatoNombre(tarea.creadoPorNombre)}`}

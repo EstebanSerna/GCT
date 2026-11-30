@@ -1,14 +1,16 @@
 import { getPool } from "./db.mjs";
 import { borrarArchivo, subirArchivo, urlDescarga } from "./storage.mjs";
 
-const ESTADOS = ["pendiente", "en_progreso", "completada", "cancelada"];
+const ESTADOS = ["pendiente", "recibida", "en_progreso", "completada", "cancelada"];
 // Quien solo es la persona asignada puede avanzar su tarea, pero no cancelarla.
-const ESTADOS_ASIGNADO = ["pendiente", "en_progreso", "completada"];
+const ESTADOS_ASIGNADO = ["pendiente", "recibida", "en_progreso", "completada"];
+// Quien ejecuta la tarea debe contar qué hizo para darla por finalizada.
+const MINIMO_RETROALIMENTACION = 5;
 const PRIORIDADES = ["baja", "normal", "alta", "urgente"];
 const MAX_ARCHIVOS = 20;
 // Lo que la oficina intercambia. Sin programas ni páginas web.
 const EXTENSIONES = new Set(["pdf", "jpg", "jpeg", "png", "webp", "xlsx", "xls", "csv", "txt", "xml", "doc", "docx", "ppt", "pptx", "zip"]);
-const ESTADO_LABEL = { pendiente: "Pendiente", en_progreso: "En progreso", completada: "Completada", cancelada: "Cancelada" };
+const ESTADO_LABEL = { pendiente: "Pendiente", recibida: "Recibida", en_progreso: "En proceso", completada: "Finalizada", cancelada: "Cancelada" };
 const PRIORIDAD_LABEL = { baja: "Baja", normal: "Normal", alta: "Alta", urgente: "Urgente" };
 
 const SELECT_TAREA = `
@@ -37,7 +39,7 @@ function puedeVer(employee, row) {
   return puedeGestionar(employee, row) || row.asignado_a === employee.id;
 }
 
-function publicTarea(row, employee, archivos = []) {
+function publicTarea(row, employee, archivos = [], comentarios = []) {
   const gestiona = puedeGestionar(employee, row);
   return {
     archivos: archivos.map((a) => ({
@@ -62,6 +64,14 @@ function publicTarea(row, employee, archivos = []) {
     estado: row.estado,
     notaCierre: row.nota_cierre ?? "",
     vistaEn: row.vista_en ? row.vista_en.toISOString() : null,
+    recibidaEn: row.recibida_en ? row.recibida_en.toISOString() : null,
+    iniciadaEn: row.iniciada_en ? row.iniciada_en.toISOString() : null,
+    comentarios: comentarios.map((c) => ({
+      id: String(c.id),
+      texto: c.detalle ?? "",
+      autor: c.autor ?? null,
+      creadoEn: c.creado_en.toISOString(),
+    })),
     completadaEn: row.completada_en ? row.completada_en.toISOString() : null,
     creadaEn: row.created_at.toISOString(),
     actualizadaEn: row.updated_at.toISOString(),
@@ -86,9 +96,26 @@ async function archivosDe(db, ids) {
   return grupos;
 }
 
+async function comentariosDe(db, ids) {
+  const grupos = new Map();
+  if (!ids.length) return grupos;
+  const { rows } = await db.query(
+    `SELECT ev.id, ev.tarea_id, ev.detalle, ev.creado_en, e.nombre AS autor
+     FROM tarea_eventos ev LEFT JOIN employees e ON e.id = ev.employee_id
+     WHERE ev.accion = 'comentario' AND ev.tarea_id = ANY($1::int[]) ORDER BY ev.creado_en, ev.id`,
+    [ids]
+  );
+  for (const r of rows) {
+    if (!grupos.has(r.tarea_id)) grupos.set(r.tarea_id, []);
+    grupos.get(r.tarea_id).push(r);
+  }
+  return grupos;
+}
+
 async function tareaCompleta(db, id, employee) {
   const archivos = await archivosDe(db, [id]);
-  return publicTarea(await tareaPorId(db, id), employee, archivos.get(id));
+  const comentarios = await comentariosDe(db, [id]);
+  return publicTarea(await tareaPorId(db, id), employee, archivos.get(id), comentarios.get(id));
 }
 
 function fechaValida(texto) {
@@ -144,8 +171,10 @@ export async function listarHandler(req, res) {
      LIMIT 2000`,
     params
   );
-  const archivos = await archivosDe(db, rows.map((r) => r.id));
-  res.json({ tareas: rows.map((r) => publicTarea(r, req.employee, archivos.get(r.id))) });
+  const ids = rows.map((r) => r.id);
+  const archivos = await archivosDe(db, ids);
+  const comentarios = await comentariosDe(db, ids);
+  res.json({ tareas: rows.map((r) => publicTarea(r, req.employee, archivos.get(r.id), comentarios.get(r.id))) });
 }
 
 /** POST /api/tareas — gerente/super admin/líder de equipo. */
@@ -242,8 +271,23 @@ export async function actualizarHandler(req, res) {
       return;
     }
     if (estado !== tarea.estado) {
+      const esAsignada = req.employee.id === tarea.asignado_a;
+      if (estado === "completada" && esAsignada && String(notaCierre ?? "").trim().length < MINIMO_RETROALIMENTACION) {
+        res.status(400).json({ error: "Para finalizar la tarea escribe la retroalimentación: qué hiciste y cómo quedó." });
+        return;
+      }
       set("estado", estado);
       set("completada_en", estado === "completada" ? new Date() : null);
+      const ahora = new Date();
+      if (estado === "pendiente") {
+        set("recibida_en", null);
+        set("iniciada_en", null);
+      } else if (estado !== "cancelada") {
+        // Solo la propia persona confirma que la recibió.
+        if (esAsignada && !tarea.recibida_en) set("recibida_en", ahora);
+        if (esAsignada && !tarea.vista_en) set("vista_en", ahora);
+        if (estado === "en_progreso" && !tarea.iniciada_en) set("iniciada_en", ahora);
+      }
       eventos.push(["estado", `${ESTADO_LABEL[tarea.estado]} → ${ESTADO_LABEL[estado]}`]);
     }
   }
@@ -311,8 +355,13 @@ export async function actualizarHandler(req, res) {
         return;
       }
       set("asignado_a", destino.id);
-      // Para quien la recibe ahora es una tarea nueva.
-      set("vista_en", destino.id === req.employee.id ? new Date() : null);
+      // Para quien la recibe ahora es una tarea nueva: empieza el recorrido otra vez.
+      if (!sets.some((s) => s.startsWith("vista_en"))) set("vista_en", destino.id === req.employee.id ? new Date() : null);
+      if (estado === undefined) {
+        set("recibida_en", null);
+        set("iniciada_en", null);
+        if (tarea.estado === "recibida" || tarea.estado === "en_progreso") set("estado", "pendiente");
+      }
       eventos.push(["reasignada", `${tarea.asignado_nombre ?? "Sin asignar"} → ${destino.nombre}`]);
     }
   }
@@ -324,6 +373,21 @@ export async function actualizarHandler(req, res) {
   }
 
   res.json({ tarea: await tareaCompleta(db, id, req.employee) });
+}
+
+/** POST /api/tareas/:id/comentarios — avances, preguntas y respuestas sobre la tarea. */
+export async function comentarHandler(req, res) {
+  const db = getPool();
+  const tarea = await tareaVisible(req, res, db);
+  if (!tarea) return;
+  const texto = typeof req.body?.texto === "string" ? req.body.texto.trim() : "";
+  if (texto.length < 2 || texto.length > 1000) {
+    res.status(400).json({ error: "Escribe un comentario (entre 2 y 1000 caracteres)." });
+    return;
+  }
+  await registrarEvento(db, tarea.id, req.employee.id, "comentario", texto);
+  await db.query("UPDATE tareas SET updated_at = now() WHERE id = $1", [tarea.id]);
+  res.status(201).json({ tarea: await tareaCompleta(db, tarea.id, req.employee) });
 }
 
 /** POST /api/tareas/vistas — la persona asignada confirma que vio sus tareas nuevas. */

@@ -187,6 +187,11 @@ const MIGRATIONS = [
   `CREATE INDEX IF NOT EXISTS idx_documentos_tarea ON documentos (tarea_id)`,
   // Cuándo la persona asignada vio la tarea (vacío = todavía es nueva para ella).
   `ALTER TABLE tareas ADD COLUMN IF NOT EXISTS vista_en TIMESTAMPTZ`,
+  // Recorrido de la tarea: la persona confirma que la recibió y cuándo empezó.
+  `ALTER TABLE tareas ADD COLUMN IF NOT EXISTS recibida_en TIMESTAMPTZ`,
+  `ALTER TABLE tareas ADD COLUMN IF NOT EXISTS iniciada_en TIMESTAMPTZ`,
+  `ALTER TABLE tareas DROP CONSTRAINT IF EXISTS tareas_estado_check`,
+  `ALTER TABLE tareas ADD CONSTRAINT tareas_estado_check CHECK (estado IN ('pendiente','recibida','en_progreso','completada','cancelada'))`,
   ...MIGRACIONES_CONTABILIDAD,
 ];
 

@@ -62,7 +62,7 @@ export interface ApiObligacion {
   documentos: ApiDocumento[];
 }
 
-export type EstadoTarea = "pendiente" | "en_progreso" | "completada" | "cancelada";
+export type EstadoTarea = "pendiente" | "recibida" | "en_progreso" | "completada" | "cancelada";
 export type PrioridadTarea = "baja" | "normal" | "alta" | "urgente";
 
 export interface ApiArchivoTarea {
@@ -92,6 +92,9 @@ export interface ApiTarea {
   notaCierre: string;
   /** Cuándo la persona asignada la vio; null = aún es nueva para ella. */
   vistaEn: string | null;
+  recibidaEn: string | null;
+  iniciadaEn: string | null;
+  comentarios: { id: string; texto: string; autor: string | null; creadoEn: string }[];
   completadaEn: string | null;
   creadaEn: string;
   actualizadaEn: string;
@@ -319,6 +322,10 @@ export const api = {
 
   historialTarea(id: string) {
     return request<{ eventos: ApiTareaEvento[] }>(`/api/tareas/${id}/historial`);
+  },
+
+  comentarTarea(tareaId: string, texto: string) {
+    return request<{ tarea: ApiTarea }>(`/api/tareas/${tareaId}/comentarios`, { method: "POST", body: JSON.stringify({ texto }) });
   },
 
   marcarTareasVistas(ids: string[]) {

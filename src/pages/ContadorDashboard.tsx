@@ -2,14 +2,14 @@ import { useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { Paperclip, Loader2 } from "lucide-react";
 import { useApp } from "../context/AppContext";
-import { CompletarTareaModal } from "../components/CompletarTareaModal";
+import { PasosTarea } from "../components/PasosTarea";
 import { ArchivosTarea } from "../components/ArchivosTarea";
 import { MensajeDelDia } from "../components/MensajeDelDia";
 import { MENSAJES_CONTADOR, MENSAJES_AUXILIAR, mensajeDelDia } from "../data/mensajes";
 import type { Cliente } from "../data/seed";
 import type { ApiTarea } from "../lib/api";
 import { diasEntreFechas, etiquetaTiempo, formatoFechaCorta, iconoObligacion } from "../lib/obligaciones";
-import { ESTADO_TAREA_LABEL, PRIORIDAD_INFO, estaAbierta, estaVencida, hoyISO } from "../lib/tareas";
+import { PRIORIDAD_INFO, estaAbierta, estaVencida, hoyISO } from "../lib/tareas";
 
 // Las tareas sin fecha límite van al final de la lista.
 const SIN_FECHA = "9999-12-31";
@@ -35,8 +35,7 @@ function riesgoDe(c: Cliente, hoy: Date): "verde" | "amber" | "rojo" {
 }
 
 export default function ContadorDashboard() {
-  const { usuarioActual, tareas, clientes, actualizarTarea, subirSoporteObligacion } = useApp();
-  const [tareaActiva, setTareaActiva] = useState<ApiTarea | null>(null);
+  const { usuarioActual, tareas, clientes, subirSoporteObligacion } = useApp();
   const [guardando, setGuardando] = useState<Set<string>>(new Set());
   const [errorSoporte, setErrorSoporte] = useState<string | null>(null);
   const obligacionParaSubir = useRef<string | null>(null);
@@ -62,19 +61,6 @@ export default function ContadorDashboard() {
       return next;
     });
     if (!resultado.ok) setErrorSoporte(resultado.error ?? "No se pudo subir el soporte.");
-  }
-
-  async function cambiarEstadoTarea(tareaId: string, estado: "en_progreso") {
-    const clave = `t-${tareaId}`;
-    setErrorSoporte(null);
-    setGuardando((prev) => new Set(prev).add(clave));
-    const resultado = await actualizarTarea(tareaId, { estado });
-    setGuardando((prev) => {
-      const next = new Set(prev);
-      next.delete(clave);
-      return next;
-    });
-    if (!resultado.ok) setErrorSoporte(resultado.error ?? "No se pudo actualizar la tarea.");
   }
 
   const hoy = useMemo(() => new Date(), []);
@@ -165,11 +151,10 @@ export default function ContadorDashboard() {
             if (item.origen === "tarea" && item.tarea) {
               const t = item.tarea;
               const vencida = estaVencida(t, hoyTexto);
-              const ocupada = guardando.has(`t-${t.id}`);
               return (
                 <div
                   key={`t-${t.id}`}
-                  className={`flex flex-col gap-3 rounded-lg border bg-white/60 px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-5 ${
+                  className={`flex flex-col gap-3 rounded-lg border bg-white/60 px-4 py-4 sm:px-5 ${
                     vencida ? "border-folio-red/40" : "border-ink/10"
                   }`}
                 >
@@ -191,30 +176,12 @@ export default function ContadorDashboard() {
                         ? `${formatoFechaCorta(t.fechaLimite)} · ${etiquetaTiempo(diasEntreFechas(hoy, t.fechaLimite))}`
                         : "Sin fecha límite"}
                       {t.creadoPorNombre && <span className="text-ash"> · Asignada por {t.creadoPorNombre}</span>}
-                      {t.estado === "en_progreso" && <span className="text-ash"> · {ESTADO_TAREA_LABEL.en_progreso}</span>}
                     </p>
                     <div className="mt-2">
                       <ArchivosTarea tarea={t} />
                     </div>
                   </div>
-                  <div className="flex shrink-0 items-center gap-2">
-                    {t.estado === "pendiente" && (
-                      <button
-                        disabled={ocupada}
-                        onClick={() => cambiarEstadoTarea(t.id, "en_progreso")}
-                        className="rounded-md border border-ink/15 px-3 py-2 text-xs font-medium text-ink transition-colors hover:border-magenta/40 hover:text-magenta-deep disabled:opacity-60"
-                      >
-                        Empezar
-                      </button>
-                    )}
-                    <button
-                      disabled={ocupada}
-                      onClick={() => setTareaActiva(t)}
-                      className="rounded-md bg-ink px-3.5 py-2 text-xs font-medium text-white transition-colors hover:bg-magenta disabled:opacity-60"
-                    >
-                      Marcar hecha
-                    </button>
-                  </div>
+                  <PasosTarea tarea={t} />
                 </div>
               );
             }
@@ -256,7 +223,7 @@ export default function ContadorDashboard() {
 
       {tareasCompletadas.length > 0 && (
         <>
-          <p className="mb-2 mt-9 font-mono text-[11px] uppercase tracking-wider text-ash">Tareas completadas recientemente</p>
+          <p className="mb-2 mt-9 font-mono text-[11px] uppercase tracking-wider text-ash">Tareas finalizadas recientemente</p>
           <div className="flex flex-col gap-2.5">
             {tareasCompletadas.map((t) => (
               <div
@@ -266,9 +233,11 @@ export default function ContadorDashboard() {
                 <p className="text-xs font-medium text-ash">{t.clienteNombre}</p>
                 <p className="mt-0.5 font-medium text-ink">{t.titulo}</p>
                 <p className="mt-1 font-mono text-[11px] text-ash">
-                  Completada {t.completadaEn ? formatoFechaCorta(t.completadaEn.slice(0, 10)) : ""}
-                  {t.notaCierre && <span> · {t.notaCierre}</span>}
+                  Finalizada {t.completadaEn ? formatoFechaCorta(t.completadaEn.slice(0, 10)) : ""}
                 </p>
+                <div className="mt-2">
+                  <PasosTarea tarea={t} />
+                </div>
                 {t.archivos.length > 0 && (
                   <div className="mt-2">
                     <ArchivosTarea tarea={t} />
@@ -287,17 +256,6 @@ export default function ContadorDashboard() {
         Ver mis clientes →
       </Link>
 
-      {tareaActiva && (
-        <CompletarTareaModal
-          tarea={tareaActiva}
-          onCerrar={() => setTareaActiva(null)}
-          onConfirmar={async (nota) => {
-            const resultado = await actualizarTarea(tareaActiva.id, { estado: "completada", notaCierre: nota });
-            if (resultado.ok) setTareaActiva(null);
-            return resultado;
-          }}
-        />
-      )}
     </div>
   );
 }

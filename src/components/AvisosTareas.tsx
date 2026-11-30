@@ -9,7 +9,7 @@ import { diasEntreFechas, etiquetaTiempo, formatoFechaCorta } from "../lib/oblig
 import { PRIORIDAD_INFO, estaVencida, hoyISO, misPendientes, rutaMisTareas } from "../lib/tareas";
 import { formatoNombre } from "../lib/texto";
 import { ArchivosTarea } from "./ArchivosTarea";
-import { CompletarTareaModal } from "./CompletarTareaModal";
+import { PasosTarea } from "./PasosTarea";
 
 const puedeAvisar = () => typeof window !== "undefined" && "Notification" in window;
 const cuantas = (n: number) => `${n} tarea${n === 1 ? "" : "s"}`;
@@ -39,12 +39,10 @@ export function FranjaTareas() {
 }
 
 export function AvisosTareas() {
-  const { usuarioActual, tareas, actualizarTarea, marcarTareasVistas, impersonando } = useApp();
+  const { usuarioActual, tareas, marcarTareasVistas, impersonando } = useApp();
   const [panel, setPanel] = useState(false);
   /** Tareas nuevas cuyo aviso ya se cerró en esta sesión. */
   const [cerradas, setCerradas] = useState<Set<string>>(new Set());
-  const [completando, setCompletando] = useState<ApiTarea | null>(null);
-  const [error, setError] = useState<string | null>(null);
   const [permiso, setPermiso] = useState(() => (puedeAvisar() ? Notification.permission : "denied"));
   const avisadas = useRef<Set<string>>(new Set());
 
@@ -90,12 +88,6 @@ export function AvisosTareas() {
     if (!impersonando) void marcarTareasVistas(lista.map((t) => t.id));
   }
 
-  async function empezar(t: ApiTarea) {
-    setError(null);
-    const r = await actualizarTarea(t.id, { estado: "en_progreso" });
-    if (!r.ok) setError(r.error ?? "No se pudo actualizar la tarea.");
-  }
-
   const fila = (t: ApiTarea) => (
     <li key={t.id} className="rounded-xl border border-ink/10 bg-white p-3">
       <p className="text-xs font-medium text-magenta-deep">{t.clienteNombre}</p>
@@ -118,26 +110,8 @@ export function AvisosTareas() {
           <ArchivosTarea tarea={t} />
         </div>
       )}
-      <div className="mt-2.5 flex flex-wrap gap-2">
-        {t.estado === "pendiente" ? (
-          <button
-            onClick={() => {
-              entendido([t]);
-              void empezar(t);
-            }}
-            className="rounded-full bg-magenta px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-magenta-deep"
-          >
-            Empezar ahora
-          </button>
-        ) : (
-          <span className="rounded-full bg-folio-amber/15 px-3 py-1.5 text-xs font-medium text-folio-amber">En progreso</span>
-        )}
-        <button
-          onClick={() => setCompletando(t)}
-          className="rounded-full border border-ink/15 px-3.5 py-1.5 text-xs font-semibold text-ink hover:border-magenta/40"
-        >
-          Marcar hecha
-        </button>
+      <div className="mt-2.5">
+        <PasosTarea tarea={t} />
       </div>
     </li>
   );
@@ -169,7 +143,6 @@ export function AvisosTareas() {
               <X size={16} />
             </button>
           </div>
-          {error && <p className="px-4 pt-2 text-xs text-folio-red">{error}</p>}
           <ul className="flex flex-col gap-2 overflow-y-auto p-3">{pendientes.map(fila)}</ul>
           <div className="flex flex-wrap items-center justify-between gap-2 border-t border-ink/10 px-4 py-3 text-xs">
             <Link to={rutaMisTareas(usuarioActual.rol)} onClick={() => setPanel(false)} className="font-semibold text-magenta-deep underline underline-offset-4">
@@ -184,7 +157,7 @@ export function AvisosTareas() {
         </div>
       )}
 
-      {porMostrar.length > 0 && !completando && (
+      {porMostrar.length > 0 && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-ink/60 p-4 backdrop-blur-sm">
           <div
             role="alertdialog"
@@ -200,7 +173,6 @@ export function AvisosTareas() {
                 {porMostrar.length === 1 ? "Tienes una tarea nueva" : `Tienes ${porMostrar.length} tareas nuevas`}
               </h2>
             </div>
-            {error && <p className="px-5 pt-3 text-xs text-folio-red">{error}</p>}
             <ul className="flex flex-col gap-2 overflow-y-auto p-4">{porMostrar.map(fila)}</ul>
             <div className="flex flex-wrap items-center justify-end gap-3 border-t border-ink/10 px-5 py-4">
               <Link
@@ -220,18 +192,6 @@ export function AvisosTareas() {
             </div>
           </div>
         </div>
-      )}
-
-      {completando && (
-        <CompletarTareaModal
-          tarea={completando}
-          onCerrar={() => setCompletando(null)}
-          onConfirmar={async (nota) => {
-            const r = await actualizarTarea(completando.id, { estado: "completada", notaCierre: nota });
-            if (r.ok) setCompletando(null);
-            return r;
-          }}
-        />
       )}
     </>
   );

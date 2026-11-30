@@ -1,9 +1,10 @@
 import type { ApiTarea, EstadoTarea, PrioridadTarea } from "./api";
 
 export const ESTADO_TAREA_LABEL: Record<EstadoTarea, string> = {
-  pendiente: "Pendiente",
-  en_progreso: "En progreso",
-  completada: "Completada",
+  pendiente: "Sin recibir",
+  recibida: "Recibida",
+  en_progreso: "En proceso",
+  completada: "Finalizada",
   cancelada: "Cancelada",
 };
 
@@ -14,7 +15,6 @@ export const PRIORIDAD_INFO: Record<PrioridadTarea, { label: string; chip: strin
   baja: { label: "Baja", chip: "border-ink/10 bg-transparent text-ash" },
 };
 
-/** Fecha de hoy como yyyy-mm-dd en hora local (no UTC), para compararla con las fechas límite. */
 /** Tareas abiertas asignadas a una persona, las más urgentes primero. */
 export function misPendientes(tareas: ApiTarea[], empleadoId: number | undefined): ApiTarea[] {
   if (empleadoId === undefined) return [];
@@ -36,6 +36,23 @@ export function tamanoLegible(bytes: number | null): string {
   return bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
+export const MINIMO_RETROALIMENTACION = 5;
+
+export function fechaHora(iso: string) {
+  return new Date(iso).toLocaleString("es-CO", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+}
+
+/** Los tres pasos que cumple quien ejecuta la tarea. */
+export function pasosDe(t: ApiTarea) {
+  const fin = t.estado === "completada";
+  return [
+    { titulo: "Recibida", hecho: fin || t.estado === "recibida" || t.estado === "en_progreso", cuando: t.recibidaEn },
+    { titulo: "En proceso", hecho: fin || t.estado === "en_progreso", cuando: t.iniciadaEn },
+    { titulo: "Finalizada", hecho: fin, cuando: t.completadaEn },
+  ];
+}
+
+/** Fecha de hoy como yyyy-mm-dd en hora local (no UTC), para compararla con las fechas límite. */
 export function hoyISO(): string {
   const d = new Date();
   const mes = String(d.getMonth() + 1).padStart(2, "0");
@@ -44,7 +61,7 @@ export function hoyISO(): string {
 }
 
 export function estaAbierta(t: ApiTarea): boolean {
-  return t.estado === "pendiente" || t.estado === "en_progreso";
+  return t.estado === "pendiente" || t.estado === "recibida" || t.estado === "en_progreso";
 }
 
 export function estaVencida(t: ApiTarea, hoy: string): boolean {

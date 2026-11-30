@@ -72,6 +72,7 @@ interface AppState {
   adjuntarATarea: (tareaId: string, archivo: File) => Promise<{ ok: boolean; error?: string }>;
   quitarArchivoTarea: (tareaId: string, archivoId: string) => Promise<{ ok: boolean; error?: string }>;
   marcarTareasVistas: (ids: string[]) => Promise<void>;
+  comentarTarea: (tareaId: string, texto: string) => Promise<{ ok: boolean; error?: string }>;
   actualizarTarea: (tareaId: string, cambios: CambiosTarea) => Promise<{ ok: boolean; error?: string }>;
   usuarios: Usuario[];
   impersonando: boolean;
@@ -299,6 +300,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const quitarArchivoTarea = (tareaId: string, archivoId: string) =>
     cambiarArchivos(tareaId, () => api.quitarArchivoTarea(tareaId, archivoId), "No se pudo quitar el archivo.");
 
+  const comentarTarea = (tareaId: string, texto: string) =>
+    cambiarArchivos(tareaId, () => api.comentarTarea(tareaId, texto), "No se pudo enviar el comentario.");
+
   return (
     <AppContext.Provider
       value={{
@@ -318,6 +322,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         adjuntarATarea,
         quitarArchivoTarea,
         marcarTareasVistas,
+        comentarTarea,
         usuarios,
         impersonando,
         iniciarImpersonacion,

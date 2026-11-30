@@ -83,6 +83,24 @@ function fechaDe(v: Celda | undefined): string | null {
   return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === iso ? iso : null;
 }
 
+/** NIT registrado en el cliente, sin puntos ni dígito de verificación. */
+export function nitDelCliente(registrado: string): string {
+  const nit = registrado.split("-")[0].replace(/\D/g, "");
+  // A veces se escribe con el dígito de verificación pegado (10 cifras).
+  if (/^[89]\d{9}$/.test(nit)) {
+    const pesos = [3, 7, 13, 17, 19, 23, 29, 37, 41];
+    const resto = [...nit.slice(0, 9)].reverse().reduce((s, d, i) => s + Number(d) * pesos[i], 0) % 11;
+    if (String(resto > 1 ? 11 - resto : resto) === nit[9]) return nit.slice(0, 9);
+  }
+  return nit;
+}
+
+/** ¿El reporte es de esa empresa? Debe ser la que más aparece en él. */
+export function esDeLaEmpresa(lectura: Lectura, nit: string): boolean {
+  const maximo = lectura.candidatos[0].documentos;
+  return lectura.candidatos.some((c) => c.nit === nit && c.documentos === maximo);
+}
+
 /** Lee la hoja del reporte y averigua de qué empresa es. */
 export function leerToken(hoja: Celda[][]): Lectura {
   const inicio = hoja.slice(0, 10).findIndex((f) => OBLIGATORIAS.every((c) => f.some((v) => texto(v) === c)));

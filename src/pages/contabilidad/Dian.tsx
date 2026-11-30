@@ -1,10 +1,14 @@
-// Documentos de la DIAN: cargar el reporte, ver qué falta y causarlo con la
-// propuesta que sale de la propia contabilidad del cliente.
+// Token de la DIAN de un cliente: se sube, entrega el informe preliminar y,
+// si se quiere, guarda los documentos para causarlos con la propuesta que sale
+// de la propia contabilidad del cliente.
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { Upload } from "lucide-react";
 import { contabilidad, mensajeDe, pesos, type DocumentoDian, type EstadoDian, type ListadoDian } from "../../lib/contabilidad";
 import { leerArchivo } from "../../lib/importacion";
+import { formatoNit } from "../../lib/informes";
+import { esDeLaEmpresa, generarPreliminar, leerToken, nitDelCliente, type Lectura, type Preliminar } from "../../lib/preliminar";
+import { InformeDian } from "./InformeDian";
 import { formatoFechaCorta } from "../../lib/obligaciones";
 import type { DatosContables } from "./Empresa";
 import { Aviso, Boton, Cargando, Vacio, entrada, tarjeta } from "./ui";
@@ -22,7 +26,15 @@ const MESES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "
 const nombreMes = (m: string) => `${MESES[Number(m.slice(5)) - 1]} ${m.slice(0, 4)}`;
 const conArgumento = (n: number, uno: string, varios: string) => `${n} ${n === 1 ? uno : varios}`;
 
-export default function Dian({ empresaId, cuentas }: DatosContables) {
+interface Token {
+  archivo: string;
+  filas: Lectura["filas"];
+  informe: Preliminar;
+}
+
+export default function Dian({ empresaId, cuentas, nombreEmpresa, nitEmpresa }: DatosContables & { nombreEmpresa: string; nitEmpresa: string }) {
+  const [token, setToken] = useState<Token | null>(null);
+  const [guardado, setGuardado] = useState(false);
   const [datos, setDatos] = useState<ListadoDian | null>(null);
   const [mes, setMes] = useState("");
   const [filtro, setFiltro] = useState<EstadoDian>("pendiente");
@@ -53,20 +65,48 @@ export default function Dian({ empresaId, cuentas }: DatosContables) {
     setRechazos([]);
   };
 
+  /** Lee el token, comprueba que sea de este cliente y arma el informe. No guarda. */
   async function subir(archivo: File | undefined) {
     if (!archivo) return;
     limpiar();
+    setToken(null);
+    setGuardado(false);
     setOcupado("subiendo");
     try {
       const hoja = (await leerArchivo(archivo)).find((h) => h.filas.length > 1);
       if (!hoja) throw new Error("El archivo está vacío.");
-      const titulos = hoja.filas[0].map((t) => String(t).trim());
-      const filas = hoja.filas.slice(1).flatMap((f, i) =>
-        f.some((v) => v !== "") ? [{ fila: i + 2, ...Object.fromEntries(titulos.map((t, j) => [t, f[j] ?? ""])) }] : []
-      );
-      const r = await contabilidad.cargarDian(empresaId, { filas, archivoNombre: archivo.name });
+      const lectura = leerToken(hoja.filas);
+      const duena = lectura.candidatos[0];
+      let nit = nitDelCliente(nitEmpresa);
+      if (!nit) {
+        const confirma = window.confirm(
+          `${nombreEmpresa} no tiene NIT registrado. El archivo parece ser de ${duena.nombre} (NIT ${formatoNit(duena.nit)}). ¿Corresponde a este cliente?`
+        );
+        if (!confirma) return;
+        nit = duena.nit;
+      } else if (!esDeLaEmpresa(lectura, nit)) {
+        throw new Error(
+          `Este archivo no es de ${nombreEmpresa} (NIT ${formatoNit(nit)}). Parece ser de ${duena.nombre} (NIT ${formatoNit(duena.nit)}). Elige ese cliente o sube el archivo correcto.`
+        );
+      }
+      setToken({ archivo: archivo.name, filas: lectura.filas, informe: generarPreliminar(lectura, nit) });
+    } catch (e) {
+      setError(mensajeDe(e));
+    } finally {
+      setOcupado(null);
+    }
+  }
+
+  async function guardar() {
+    if (!token) return;
+    limpiar();
+    setOcupado("guardando");
+    try {
+      const filas = token.filas.map((f, i) => ({ fila: i + 2, ...f }));
+      const r = await contabilidad.cargarDian(empresaId, { filas, archivoNombre: token.archivo });
+      setGuardado(true);
       setExito(
-        `Reporte cargado: ${conArgumento(r.nuevos, "documento nuevo", "documentos nuevos")}` +
+        `Documentos guardados: ${conArgumento(r.nuevos, "nuevo", "nuevos")}` +
           (r.repetidos ? ` y ${conArgumento(r.repetidos, "ya estaba", "ya estaban")}.` : ".")
       );
       setFiltro("pendiente");
@@ -124,13 +164,15 @@ export default function Dian({ empresaId, cuentas }: DatosContables) {
     <div className="flex flex-col gap-4">
       <div className={`${tarjeta} flex flex-wrap items-end justify-between gap-3 p-4`}>
         <div className="max-w-xl">
-          <h2 className="font-display text-lg font-semibold text-ink">Documentos de la DIAN</h2>
+          <h2 className="font-display text-lg font-semibold text-ink">Token de la DIAN de {nombreEmpresa}</h2>
           <p className="text-sm text-ash">
-            Sube el Excel de documentos que se descarga de la DIAN. Lo que ya está en la contabilidad se reconoce solo y no se duplica.
+            Sube el Excel de documentos que se descarga de la DIAN para este cliente. Obtienes el movimiento y el balance de prueba preliminares; no
+            se guarda nada hasta que lo pidas.
           </p>
+          {token && <p className="mt-1 text-xs text-ash">Archivo: {token.archivo}</p>}
         </div>
         <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-magenta px-4 py-2 text-sm font-semibold text-white hover:bg-magenta-deep">
-          <Upload size={14} /> {ocupado === "subiendo" ? "Cargando…" : "Cargar reporte"}
+          <Upload size={14} /> {ocupado === "subiendo" ? "Leyendo…" : "Subir token (.xlsx)"}
           <input
             type="file"
             accept=".xlsx"
@@ -144,15 +186,6 @@ export default function Dian({ empresaId, cuentas }: DatosContables) {
         </label>
       </div>
 
-      {cuentas.length === 0 && (
-        <Aviso tipo="nota">
-          Antes de causar hace falta la contabilidad del cliente.{" "}
-          <Link className="underline" to={`/contabilidad/${empresaId}/importar`}>
-            Importa el balance y el movimiento
-          </Link>
-          : de ahí salen las propuestas.
-        </Aviso>
-      )}
       {error && <Aviso>{error}</Aviso>}
       {exito && (
         <Aviso tipo="ok">
@@ -177,11 +210,34 @@ export default function Dian({ empresaId, cuentas }: DatosContables) {
         </Aviso>
       )}
 
+      {token && (
+        <>
+          <InformeDian informe={token.informe} nombreCliente={nombreEmpresa} />
+          <div className={`${tarjeta} flex flex-wrap items-center justify-between gap-3 p-4`}>
+            <p className="max-w-xl text-sm text-ash">
+              ¿Quieres contabilizarlo? Guarda los documentos en este cliente para causarlos con sus cuentas.
+            </p>
+            <Boton variante="secundario" ocupado={ocupado === "guardando"} disabled={guardado || ocupado !== null} onClick={guardar}>
+              {guardado ? "Documentos guardados" : "Guardar documentos para causar"}
+            </Boton>
+          </div>
+        </>
+      )}
+
       {datos === null && !error && <Cargando />}
-      {datos && datos.meses.length === 0 && <Vacio>Todavía no se ha cargado ningún reporte de la DIAN para este cliente.</Vacio>}
 
       {datos && datos.meses.length > 0 && (
         <>
+          <h3 className="mt-2 font-display text-lg font-semibold text-ink">Documentos guardados para causar</h3>
+          {cuentas.length === 0 && (
+            <Aviso tipo="nota">
+              Antes de causar hace falta la contabilidad del cliente.{" "}
+              <Link className="underline" to={`/contabilidad/${empresaId}/importar`}>
+                Importa el balance y el movimiento
+              </Link>
+              : de ahí salen las propuestas.
+            </Aviso>
+          )}
           <div className="flex flex-wrap items-center gap-2">
             <select
               aria-label="Mes"

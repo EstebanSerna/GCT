@@ -79,7 +79,9 @@ export async function cargarReporte(req, res) {
     throw new ErrorContable(400, "El archivo no tiene filas.");
   }
   if (filas.length > MAX_FILAS) throw new ErrorContable(400, "Son demasiados documentos; carga el reporte por meses.");
-  const nit = leerDocumento(req.empresa.nit)?.documento?.slice(0, 15);
+  let nit = leerDocumento(req.empresa.nit)?.documento?.slice(0, 15);
+  // A veces se registra con el dígito de verificación pegado (10 cifras).
+  if (/^[89]\d{9}$/.test(nit ?? "") && digitoVerificacion(nit.slice(0, 9)) === nit[9]) nit = nit.slice(0, 9);
   if (!nit) throw new ErrorContable(400, "Este cliente no tiene NIT registrado; sin él no se puede saber qué es compra y qué es venta.");
   const { documentos, problemas } = leerReporte(filas, nit);
 

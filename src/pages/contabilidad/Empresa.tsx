@@ -13,8 +13,8 @@ import Importar from "./Importar";
 import { Aviso, Cargando } from "./ui";
 
 const SECCIONES = [
+  { id: "dian", titulo: "Token DIAN" },
   { id: "comprobantes", titulo: "Comprobantes" },
-  { id: "dian", titulo: "DIAN" },
   { id: "libros", titulo: "Libros" },
   { id: "cuentas", titulo: "Plan de cuentas" },
   { id: "terceros", titulo: "Terceros" },
@@ -31,7 +31,8 @@ export interface DatosContables {
 }
 
 export default function Empresa() {
-  const { clienteId = "", seccion = "comprobantes" } = useParams();
+  // Al elegir un cliente, lo primero es subir su token.
+  const { clienteId = "", seccion = "dian" } = useParams();
   // La clave reinicia toda la pantalla al cambiar de cliente.
   return <Contenido key={clienteId} clienteId={clienteId} seccion={seccion} />;
 }
@@ -105,10 +106,10 @@ function Contenido({ clienteId, seccion }: { clienteId: string; seccion: string 
               <Terceros {...datos} />
             ) : seccion === "importar" ? (
               <Importar {...datos} />
-            ) : seccion === "dian" ? (
-              <Dian {...datos} />
-            ) : (
+            ) : seccion === "comprobantes" ? (
               <Comprobantes {...datos} />
+            ) : (
+              <Dian {...datos} nombreEmpresa={empresa.nombre} nitEmpresa={empresa.nit} />
             )}
           </div>
         </>

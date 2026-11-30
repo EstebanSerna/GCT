@@ -27,6 +27,7 @@ import NoEncontrada from "./pages/NoEncontrada";
 // La contabilidad se descarga solo cuando alguien entra a ella.
 const ContabilidadEmpresas = lazy(() => import("./pages/contabilidad/Empresas"));
 const ContabilidadEmpresa = lazy(() => import("./pages/contabilidad/Empresa"));
+const ContabilidadPreliminar = lazy(() => import("./pages/contabilidad/Preliminar"));
 
 function Protegida({ children, roles }: { children: ReactNode; roles?: Rol[] }) {
   const { usuarioActual, cargandoSesion } = useApp();
@@ -60,6 +61,7 @@ function Rutas() {
       <Route path="/clientes/:id" element={<Protegida><Clientes /></Protegida>} />
       <Route path="/calendario" element={<Protegida><Calendario /></Protegida>} />
       <Route path="/contabilidad" element={<Protegida><ContabilidadEmpresas /></Protegida>} />
+      <Route path="/contabilidad/preliminar" element={<Protegida><ContabilidadPreliminar /></Protegida>} />
       <Route path="/contabilidad/:clienteId" element={<Protegida><ContabilidadEmpresa /></Protegida>} />
       <Route path="/contabilidad/:clienteId/:seccion" element={<Protegida><ContabilidadEmpresa /></Protegida>} />
       <Route path="/portal-clientes" element={<PortalClienteLogin />} />

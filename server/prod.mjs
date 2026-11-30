@@ -37,6 +37,7 @@ import {
   subirArchivoHandler as subirArchivoTareaHandler,
   descargarArchivoHandler as descargarArchivoTareaHandler,
   quitarArchivoHandler as quitarArchivoTareaHandler,
+  marcarVistasHandler as marcarTareasVistasHandler,
 } from "./tareas.mjs";
 import { contabilidad, cuerpoImportacion, errorContabilidad, RUTA_IMPORTAR } from "./contabilidad/rutas.mjs";
 
@@ -150,6 +151,7 @@ api.get("/tareas", requireAuth, listarTareasHandler);
 api.post("/tareas", requireLiderEquipoOAbove, crearTareaHandler);
 api.patch("/tareas/:id", requireAuth, actualizarTareaHandler);
 api.get("/tareas/:id/historial", requireAuth, historialTareaHandler);
+api.post("/tareas/vistas", requireAuth, marcarTareasVistasHandler);
 api.post("/tareas/:id/archivos", requireAuth, subidaSoporte.single("archivo"), subirArchivoTareaHandler);
 api.get("/tareas/:id/archivos/:archivoId", requireAuth, descargarArchivoTareaHandler);
 api.post("/tareas/:id/archivos/:archivoId/quitar", requireAuth, quitarArchivoTareaHandler);

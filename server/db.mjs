@@ -185,6 +185,8 @@ const MIGRATIONS = [
   // Archivos adjuntos a una tarea (instrucciones y entregables).
   `ALTER TABLE documentos ADD COLUMN IF NOT EXISTS tarea_id INTEGER REFERENCES tareas(id) ON DELETE CASCADE`,
   `CREATE INDEX IF NOT EXISTS idx_documentos_tarea ON documentos (tarea_id)`,
+  // Cuándo la persona asignada vio la tarea (vacío = todavía es nueva para ella).
+  `ALTER TABLE tareas ADD COLUMN IF NOT EXISTS vista_en TIMESTAMPTZ`,
   ...MIGRACIONES_CONTABILIDAD,
 ];
 

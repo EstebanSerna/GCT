@@ -5,6 +5,8 @@ import { Menu, X, Fingerprint, ShieldCheck, CalendarDays, Users, Eye, ListChecks
 import { useApp } from "../context/AppContext";
 import logo from "../assets/logo-mark.png";
 import { RingMark } from "./Stamp";
+import { AvisosTareas, FranjaTareas } from "./AvisosTareas";
+import { misPendientes } from "../lib/tareas";
 
 const ROL_LABEL: Record<string, string> = {
   super_admin: "Super admin",
@@ -15,7 +17,7 @@ const ROL_LABEL: Record<string, string> = {
 };
 
 export function Shell({ children }: { children: ReactNode }) {
-  const { usuarioActual, cerrarSesion, impersonando, salirDeImpersonacion } = useApp();
+  const { usuarioActual, cerrarSesion, impersonando, salirDeImpersonacion, tareas } = useApp();
   const navigate = useNavigate();
   const [menuAbierto, setMenuAbierto] = useState(false);
 
@@ -29,6 +31,14 @@ export function Shell({ children }: { children: ReactNode }) {
     "flex items-center gap-2.5 rounded-md px-3.5 py-2.5 text-sm font-medium transition-colors";
   const linkActive = "bg-magenta text-white";
   const linkIdle = "text-paper/70 hover:bg-ink-faint hover:text-paper";
+
+  const porHacer = misPendientes(tareas, usuarioActual.dbId).length;
+  const contador = porHacer > 0 && (
+    <span className="ml-auto flex h-5 min-w-5 items-center justify-center rounded-full bg-white px-1.5 text-[11px] font-bold text-magenta-deep">
+      {porHacer}
+      <span className="sr-only"> tareas por hacer</span>
+    </span>
+  );
 
   const marca = (
     <div className="flex items-center gap-2.5 px-1">
@@ -81,6 +91,7 @@ export function Shell({ children }: { children: ReactNode }) {
           className={({ isActive }) => `${linkBase} ${isActive ? linkActive : linkIdle}`}
         >
           <RingMark /> Mis tareas
+          {contador}
         </NavLink>
       )}
       {(esGerenteOMas || esLiderEquipo) && (
@@ -90,6 +101,7 @@ export function Shell({ children }: { children: ReactNode }) {
           className={({ isActive }) => `${linkBase} ${isActive ? linkActive : linkIdle}`}
         >
           <ListChecks size={14} /> {esGerenteOMas ? "Tareas del equipo" : "Asignar tareas"}
+          {contador}
         </NavLink>
       )}
       {esSuperAdmin && (
@@ -206,7 +218,14 @@ export function Shell({ children }: { children: ReactNode }) {
         {perfil}
       </aside>
 
-      <main className="min-w-0 flex-1 overflow-y-auto bg-paper">{children}</main>
+      <main className="min-w-0 flex-1 overflow-y-auto bg-paper">
+        <FranjaTareas />
+        {children}
+        {/* Espacio para que el botón flotante no tape lo último de la página. */}
+        {porHacer > 0 && <div className="h-20" aria-hidden />}
+      </main>
+      {/* La clave reinicia los avisos al cambiar de cuenta. */}
+      <AvisosTareas key={usuarioActual.id} />
     </div>
   );
 }

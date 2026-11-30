@@ -15,6 +15,19 @@ export const PRIORIDAD_INFO: Record<PrioridadTarea, { label: string; chip: strin
 };
 
 /** Fecha de hoy como yyyy-mm-dd en hora local (no UTC), para compararla con las fechas límite. */
+/** Tareas abiertas asignadas a una persona, las más urgentes primero. */
+export function misPendientes(tareas: ApiTarea[], empleadoId: number | undefined): ApiTarea[] {
+  if (empleadoId === undefined) return [];
+  return tareas
+    .filter((t) => t.asignadoA === String(empleadoId) && estaAbierta(t))
+    .sort((a, b) => (a.fechaLimite || "9999").localeCompare(b.fechaLimite || "9999"));
+}
+
+/** La pantalla donde cada rol trabaja sus tareas. */
+export function rutaMisTareas(rol: string): string {
+  return rol === "contador" || rol === "auxiliar" ? "/contador" : "/tareas?persona=yo";
+}
+
 export const ARCHIVOS_ACEPTADOS = ".pdf,.jpg,.jpeg,.png,.webp,.xlsx,.xls,.csv,.txt,.xml,.doc,.docx,.ppt,.pptx,.zip";
 export const MAX_BYTES_ARCHIVO = 15 * 1024 * 1024;
 

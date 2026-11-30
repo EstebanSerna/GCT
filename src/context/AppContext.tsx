@@ -71,6 +71,7 @@ interface AppState {
   crearTarea: (input: NuevaTarea) => Promise<{ ok: boolean; error?: string; tareaId?: string }>;
   adjuntarATarea: (tareaId: string, archivo: File) => Promise<{ ok: boolean; error?: string }>;
   quitarArchivoTarea: (tareaId: string, archivoId: string) => Promise<{ ok: boolean; error?: string }>;
+  marcarTareasVistas: (ids: string[]) => Promise<void>;
   actualizarTarea: (tareaId: string, cambios: CambiosTarea) => Promise<{ ok: boolean; error?: string }>;
   usuarios: Usuario[];
   impersonando: boolean;
@@ -127,6 +128,41 @@ export function AppProvider({ children }: { children: ReactNode }) {
       })
       .finally(() => setCargandoSesion(false));
   }, [cargarClientes]);
+
+  // Las tareas nuevas aparecen sin recargar: se consultan cada minuto y al
+  // volver a la pestaña.
+  const haySesion = usuarioActual !== null;
+  useEffect(() => {
+    if (!haySesion) return;
+    const refrescar = () => {
+      api
+        .tareas()
+        .then(({ tareas: recibidas }) => setTareas(recibidas))
+        .catch(() => {
+          /* sin conexión un momento: se intenta en la siguiente vuelta */
+        });
+    };
+    const alVolver = () => {
+      if (document.visibilityState === "visible") refrescar();
+    };
+    const reloj = window.setInterval(refrescar, 60_000);
+    document.addEventListener("visibilitychange", alVolver);
+    return () => {
+      window.clearInterval(reloj);
+      document.removeEventListener("visibilitychange", alVolver);
+    };
+  }, [haySesion, usuarioActual?.dbId]);
+
+  async function marcarTareasVistas(ids: string[]) {
+    if (!ids.length) return;
+    try {
+      const { vistas } = await api.marcarTareasVistas(ids);
+      const cuando = new Map(vistas.map((v) => [v.id, v.vistaEn]));
+      setTareas((prev) => prev.map((t) => (cuando.has(t.id) ? { ...t, vistaEn: cuando.get(t.id)! } : t)));
+    } catch {
+      /* si falla, el aviso volverá a salir la próxima vez */
+    }
+  }
 
   async function iniciarSesion(email: string, password: string) {
     try {
@@ -281,6 +317,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         actualizarTarea,
         adjuntarATarea,
         quitarArchivoTarea,
+        marcarTareasVistas,
         usuarios,
         impersonando,
         iniciarImpersonacion,

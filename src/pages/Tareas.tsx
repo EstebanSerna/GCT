@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import type { FormEvent } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { ChevronDown, ChevronUp, Loader2, Paperclip, Plus, Search, X } from "lucide-react";
 import { useApp } from "../context/AppContext";
 import { api, ApiError, type ApiEmpleado, type ApiTarea, type ApiTareaEvento, type CambiosTarea, type EstadoTarea, type PrioridadTarea } from "../lib/api";
@@ -34,6 +34,7 @@ const ETIQUETA_EVENTO: Record<string, string> = {
   fecha: "Fecha límite",
   editada: "Editada",
   nota: "Nota",
+  vista: "Vista por la persona asignada",
   archivo: "Archivo adjunto",
   archivo_quitado: "Archivo quitado",
 };
@@ -52,7 +53,15 @@ export default function Tareas() {
   const [errorEquipo, setErrorEquipo] = useState<string | null>(null);
 
   const [vista, setVista] = useState<Vista>("abiertas");
-  const [persona, setPersona] = useState<string>("todas");
+  // "?persona=yo" (desde los avisos) muestra solo lo asignado a esta cuenta.
+  const [parametros, setParametros] = useSearchParams();
+  const mia = parametros.get("persona") === "yo" && usuarioActual?.dbId !== undefined ? String(usuarioActual.dbId) : null;
+  const [personaElegida, setPersonaElegida] = useState<string>("todas");
+  const persona = mia ?? personaElegida;
+  const setPersona = (valor: string) => {
+    setPersonaElegida(valor);
+    if (parametros.has("persona")) setParametros({}, { replace: true });
+  };
   const [clienteFiltro, setClienteFiltro] = useState<string>("todos");
   const [busqueda, setBusqueda] = useState("");
   const [expandida, setExpandida] = useState<string | null>(null);
@@ -504,6 +513,9 @@ function TareaFila({
                 : "Sin fecha límite"}
             </span>
             {tarea.estado === "completada" && tarea.completadaEn && <span> · hecha el {formatoFechaCorta(tarea.completadaEn.slice(0, 10))}</span>}
+            {estaAbierta(tarea) && tarea.asignadoA !== null && (
+              <span className={tarea.vistaEn ? "" : "text-folio-amber"}>{tarea.vistaEn ? ` · vista ${fechaHora(tarea.vistaEn)}` : " · sin ver"}</span>
+            )}
             {tarea.archivos.length > 0 && (
               <span>
                 {" · "}

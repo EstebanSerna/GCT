@@ -61,6 +61,7 @@ function publicTarea(row, employee, archivos = []) {
     fechaLimite: row.fecha_limite_txt ?? "",
     estado: row.estado,
     notaCierre: row.nota_cierre ?? "",
+    vistaEn: row.vista_en ? row.vista_en.toISOString() : null,
     completadaEn: row.completada_en ? row.completada_en.toISOString() : null,
     creadaEn: row.created_at.toISOString(),
     actualizadaEn: row.updated_at.toISOString(),
@@ -190,9 +191,12 @@ export async function crearHandler(req, res) {
   }
 
   const { rows } = await db.query(
-    `INSERT INTO tareas (cliente_id, titulo, descripcion, asignado_a, creado_por, prioridad, fecha_limite)
-     VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id`,
-    [Number(clienteId), titulo.trim(), descripcion?.trim() || null, destino.id, req.employee.id, prioridadFinal, fechaLimite || null]
+    `INSERT INTO tareas (cliente_id, titulo, descripcion, asignado_a, creado_por, prioridad, fecha_limite, vista_en)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,
+    [
+      Number(clienteId), titulo.trim(), descripcion?.trim() || null, destino.id, req.employee.id, prioridadFinal, fechaLimite || null,
+      destino.id === req.employee.id ? new Date() : null,
+    ]
   );
   await registrarEvento(db, rows[0].id, req.employee.id, "creada", `Asignada a ${destino.nombre} · prioridad ${PRIORIDAD_LABEL[prioridadFinal].toLowerCase()}`);
 
@@ -307,6 +311,8 @@ export async function actualizarHandler(req, res) {
         return;
       }
       set("asignado_a", destino.id);
+      // Para quien la recibe ahora es una tarea nueva.
+      set("vista_en", destino.id === req.employee.id ? new Date() : null);
       eventos.push(["reasignada", `${tarea.asignado_nombre ?? "Sin asignar"} → ${destino.nombre}`]);
     }
   }
@@ -318,6 +324,23 @@ export async function actualizarHandler(req, res) {
   }
 
   res.json({ tarea: await tareaCompleta(db, id, req.employee) });
+}
+
+/** POST /api/tareas/vistas — la persona asignada confirma que vio sus tareas nuevas. */
+export async function marcarVistasHandler(req, res) {
+  const ids = Array.isArray(req.body?.ids) ? req.body.ids.map(Number).filter(Number.isInteger).slice(0, 200) : [];
+  if (!ids.length) {
+    res.status(400).json({ error: "No se indicó ninguna tarea." });
+    return;
+  }
+  const db = getPool();
+  const { rows } = await db.query(
+    `UPDATE tareas SET vista_en = now() WHERE id = ANY($1::int[]) AND asignado_a = $2 AND vista_en IS NULL
+     RETURNING id, vista_en`,
+    [ids, req.employee.id]
+  );
+  for (const r of rows) await registrarEvento(db, r.id, req.employee.id, "vista", null);
+  res.json({ vistas: rows.map((r) => ({ id: String(r.id), vistaEn: r.vista_en.toISOString() })) });
 }
 
 /** La tarea pedida, solo si esta cuenta puede verla. */

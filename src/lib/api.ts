@@ -90,6 +90,8 @@ export interface ApiTarea {
   fechaLimite: string; // ISO yyyy-mm-dd, "" si no tiene
   estado: EstadoTarea;
   notaCierre: string;
+  /** Cuándo la persona asignada la vio; null = aún es nueva para ella. */
+  vistaEn: string | null;
   completadaEn: string | null;
   creadaEn: string;
   actualizadaEn: string;
@@ -317,6 +319,13 @@ export const api = {
 
   historialTarea(id: string) {
     return request<{ eventos: ApiTareaEvento[] }>(`/api/tareas/${id}/historial`);
+  },
+
+  marcarTareasVistas(ids: string[]) {
+    return request<{ vistas: { id: string; vistaEn: string }[] }>("/api/tareas/vistas", {
+      method: "POST",
+      body: JSON.stringify({ ids: ids.map(Number) }),
+    });
   },
 
   adjuntarATarea(tareaId: string, archivo: File) {

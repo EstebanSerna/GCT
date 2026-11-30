@@ -30,6 +30,17 @@ export default function Empresas() {
       <h1 className="mt-1 font-display text-3xl font-semibold text-ink">¿De qué cliente?</h1>
       <p className="mt-2 text-sm text-ash">Cada cliente lleva su propio plan de cuentas, terceros y comprobantes.</p>
 
+      <Link
+        to="/contabilidad/preliminar"
+        className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-magenta/25 bg-magenta/5 px-4 py-3.5 hover:border-magenta/60"
+      >
+        <span className="min-w-0">
+          <span className="block text-sm font-semibold text-ink">Informe preliminar desde un token de la DIAN</span>
+          <span className="block text-xs text-ash">Movimiento y balance de prueba de cualquier empresa, sin guardar nada.</span>
+        </span>
+        <span className="shrink-0 text-sm font-semibold text-magenta-deep">Subir archivo →</span>
+      </Link>
+
       <div className="relative mt-6">
         <Search size={16} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-ash-light" />
         <input

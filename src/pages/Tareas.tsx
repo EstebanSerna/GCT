@@ -92,9 +92,10 @@ export default function Tareas() {
 
   // A quién se le puede asignar: gerencia, a todo el equipo activo; la líder
   // de equipo, a su gente y a sí misma (el servidor lo vuelve a verificar).
+  // La cuenta de administración de la plataforma no es parte del equipo.
   const asignables: Asignable[] = useMemo(() => {
     const lista = (equipo ?? []).map((e) => ({ id: e.id, nombre: formatoNombre(e.nombre) }));
-    if (usuarioActual?.dbId !== undefined && !lista.some((a) => a.id === usuarioActual.dbId)) {
+    if (usuarioActual && usuarioActual.rol !== "super_admin" && usuarioActual.dbId !== undefined && !lista.some((a) => a.id === usuarioActual.dbId)) {
       lista.push({ id: usuarioActual.dbId, nombre: usuarioActual.nombre });
     }
     return lista.sort((a, b) => a.nombre.localeCompare(b.nombre));

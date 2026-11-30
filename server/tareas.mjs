@@ -144,6 +144,7 @@ async function validarAsignado(db, employee, asignadoId) {
   const { rows } = await db.query("SELECT id, nombre, rol, activo, coordinador_id FROM employees WHERE id = $1", [asignadoId]);
   const destino = rows[0];
   if (!destino || !destino.activo || !destino.rol) return { error: 400, mensaje: "Esa persona no está activa en la plataforma." };
+  if (destino.rol === "super_admin") return { error: 400, mensaje: "La cuenta de administración de la plataforma no recibe tareas." };
   if (employee.rol === "lider_equipo" && destino.id !== employee.id && destino.coordinador_id !== employee.id) {
     return { error: 403, mensaje: "Solo puedes asignar tareas a personas de tu propio equipo." };
   }

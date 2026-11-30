@@ -28,14 +28,18 @@ export async function listHandler(req, res) {
 }
 
 /** GET /api/employees/equipo — gerente/super admin: todo el equipo activo.
- * Líder de equipo: solo las personas que coordina. Sin fotos/datos sensibles de más. */
+ * Líder de equipo: solo las personas que coordina. Sin fotos/datos sensibles de más.
+ * La cuenta de administración de la plataforma (super admin) no es parte del
+ * equipo de trabajo: no aparece aquí ni recibe tareas. */
 export async function listEquipoHandler(req, res) {
   const db = getPool();
   const esGerenteOMas = req.employee.rol === "gerente" || req.employee.rol === "super_admin";
   const { rows } = esGerenteOMas
-    ? await db.query("SELECT id, nombre, email, rol, iniciales, activo, coordinador_id FROM employees WHERE activo = true ORDER BY nombre ASC")
+    ? await db.query(
+        "SELECT id, nombre, email, rol, iniciales, activo, coordinador_id FROM employees WHERE activo = true AND rol IS DISTINCT FROM 'super_admin' ORDER BY nombre ASC"
+      )
     : await db.query(
-        "SELECT id, nombre, email, rol, iniciales, activo, coordinador_id FROM employees WHERE activo = true AND coordinador_id = $1 ORDER BY nombre ASC",
+        "SELECT id, nombre, email, rol, iniciales, activo, coordinador_id FROM employees WHERE activo = true AND rol IS DISTINCT FROM 'super_admin' AND coordinador_id = $1 ORDER BY nombre ASC",
         [req.employee.id]
       );
   res.json({ employees: rows.map((r) => ({ ...publicEmployee(r), fotoBase64: undefined })) });

@@ -69,17 +69,22 @@ export function cufesDelTexto(texto: string): string[] {
   return [...new Set([...rotulados, ...sueltos].map((c) => c.toLowerCase()))];
 }
 
-/** Las cifras escritas en el texto, en centavos ("1.234,50", "1,234.50", "1234"). */
+/** Una cifra escrita ("1.234,50", "1,234.50", "1234") en centavos; null si no lo es. */
+function enCentavos(cifra: string): number | null {
+  const decimal = cifra.match(/[.,](\d{1,2})$/);
+  const entero = decimal ? cifra.slice(0, -decimal[0].length) : cifra;
+  if (/[.,]/.test(entero) && !/^\d{1,3}([.,]\d{3})+$/.test(entero)) return null;
+  const digitos = entero.replace(/[.,]/g, "");
+  if (digitos.length > 13) return null;
+  return Number(digitos) * 100 + (decimal ? Number(decimal[1].padEnd(2, "0")) : 0);
+}
+
+/** Las cifras escritas en el texto, en centavos. */
 export function importesDelTexto(texto: string): number[] {
   const salida = new Set<number>();
   for (const [cifra] of texto.matchAll(/\d(?:[\d.,]*\d)?/g)) {
-    const decimal = cifra.match(/[.,](\d{1,2})$/);
-    const entero = decimal ? cifra.slice(0, -decimal[0].length) : cifra;
-    if (/[.,]/.test(entero) && !/^\d{1,3}([.,]\d{3})+$/.test(entero)) continue;
-    const digitos = entero.replace(/[.,]/g, "");
-    if (digitos.length > 13) continue;
-    const centavos = Number(digitos) * 100 + (decimal ? Number(decimal[1].padEnd(2, "0")) : 0);
-    if (centavos > 0) salida.add(centavos);
+    const centavos = enCentavos(cifra);
+    if (centavos) salida.add(centavos);
   }
   return [...salida];
 }
@@ -125,6 +130,103 @@ export function ivaDesdeImportes(
     ]);
   }
   return soluciones.size === 1 ? [...soluciones.values()][0] : null;
+}
+
+type Reparto = { iva: ValorIva[]; sinIva: number };
+type Montos = { iva: number; consumo: number; total: number };
+
+/** Redondeos aceptados cuando la factura redondea renglón por renglón: $5. */
+const MARGEN_RENGLONES = 500;
+
+/** Cierra el reparto: la diferencia de centavos va a la tarifa mayor. */
+function cerrar(doc: Montos, tarifas: ValorIva[]): Reparto | null {
+  const base = doc.total - doc.iva - doc.consumo;
+  const mayor = [...tarifas].sort((a, b) => b.valor - a.valor)[0];
+  mayor.valor += doc.iva - tarifas.reduce((s, t) => s + t.valor, 0);
+  const sinIva = base - tarifas.reduce((s, t) => s + t.base, 0);
+  if (sinIva < -1000) return null;
+  return { iva: tarifas.sort((a, b) => b.tarifa - a.tarifa), sinIva: sinIva > 200 ? sinIva : 0 };
+}
+
+/**
+ * La factura rotula sus totales por tarifa ("IVA 19% 929,24"): se acepta si esos
+ * valores suman el IVA de la DIAN.
+ */
+function porTotalesRotulados(doc: Montos, texto: string): Reparto[] {
+  const candidatos: Record<19 | 5, number[]> = { 19: [], 5: [] };
+  const rotulo = /I\.?V\.?A\.?[ \t]*(?:\([ \t]*|del?[ \t]+|al[ \t]+)?(19|5)(?:[.,]0{1,2})?[ \t]*%[ \t]*\)?[ \t]*[:=]?[ \t]*\$?[ \t]*(\d[\d.,]*)(?:[ \t]+\$?[ \t]*(\d[\d.,]*))?/gi;
+  for (const m of texto.matchAll(rotulo)) {
+    for (const cifra of [m[2], m[3]]) {
+      const v = cifra ? enCentavos(cifra.replace(/[.,]+$/, "")) : null;
+      if (v) candidatos[Number(m[1]) as 19 | 5].push(v);
+    }
+  }
+  const base = doc.total - doc.iva - doc.consumo;
+  const importes = importesDelTexto(texto);
+  const soluciones: Reparto[] = [];
+  for (const de19 of [0, ...new Set(candidatos[19])]) {
+    for (const de5 of [0, ...new Set(candidatos[5])]) {
+      if ((!de19 && !de5) || Math.abs(de19 + de5 - doc.iva) > 200) continue;
+      const tarifas = ([[19, de19], [5, de5]] as const)
+        .filter(([, valor]) => valor > 0)
+        .map(([tarifa, valor]) => {
+          const calculada = Math.round((valor * 100) / tarifa);
+          // Si la base está impresa, se usa tal cual.
+          const impresa = importes.find((b) => Math.abs(b - calculada) <= 200);
+          return { tarifa, base: impresa ?? calculada, valor };
+        });
+      if (tarifas.reduce((s, t) => s + t.base, 0) > base + 1000) continue;
+      const r = cerrar(doc, tarifas);
+      if (r) soluciones.push(r);
+    }
+  }
+  return soluciones;
+}
+
+/**
+ * La factura marca la tarifa en cada renglón: se suman por tarifa y se acepta
+ * solo si cuadran a la vez el IVA y el valor total de la DIAN, tanto si el
+ * renglón trae el valor antes de IVA como con IVA incluido.
+ */
+function porRenglones(doc: Montos, texto: string): Reparto[] {
+  const renglon = /(?:^|[ \t])(0|5|19)(?:(?:[.,]0{1,2})?[ \t]*%|(?![\d.,]))[ \t]+\$?[ \t]*(\d[\d.,]*)[ \t]*$/;
+  const sumas = new Map<number, number>();
+  for (const linea of texto.split("\n")) {
+    const m = linea.match(renglon);
+    const v = m ? enCentavos(m[2]) : null;
+    if (m && v) sumas.set(Number(m[1]), (sumas.get(Number(m[1])) ?? 0) + v);
+  }
+  const gravadas = [...sumas].filter(([tarifa]) => tarifa > 0);
+  if (!gravadas.length) return [];
+  const todo = [...sumas.values()].reduce((s, v) => s + v, 0);
+  const base = doc.total - doc.iva - doc.consumo;
+  return [false, true].flatMap((incluido) => {
+    const tarifas = gravadas.map(([tarifa, suma]) => {
+      const valor = Math.round((suma * tarifa) / (incluido ? 100 + tarifa : 100));
+      return { tarifa, base: incluido ? suma - valor : suma, valor };
+    });
+    const cuadraIva = Math.abs(tarifas.reduce((s, t) => s + t.valor, 0) - doc.iva) <= MARGEN_RENGLONES;
+    const cuadraTotal = Math.abs(todo - (incluido ? doc.total - doc.consumo : base)) <= MARGEN_RENGLONES;
+    const r = cuadraIva && cuadraTotal ? cerrar(doc, tarifas) : null;
+    return r ? [r] : [];
+  });
+}
+
+/**
+ * IVA por tarifa a partir del texto de un PDF. Manda lo que la factura dice de
+ * forma expresa (totales rotulados o tarifa por renglón); si no dice nada, se
+ * buscan las bases impresas. Ante dos respuestas distintas no se elige.
+ */
+export function ivaDesdeTexto(doc: Montos, texto: string): Reparto | null {
+  if (doc.iva <= 0) return null;
+  const distintas = new Map(
+    [...porRenglones(doc, texto), ...porTotalesRotulados(doc, texto)].map((r) => [
+      r.iva.map((t) => `${t.tarifa}:${Math.round(t.valor / 1000)}`).join("|"),
+      r,
+    ])
+  );
+  if (distintas.size) return distintas.size === 1 ? [...distintas.values()][0] : null;
+  return ivaDesdeImportes(doc, importesDelTexto(texto));
 }
 
 const limpio = (t: string) => t.toLowerCase().replace(/[^a-z0-9]/g, "");

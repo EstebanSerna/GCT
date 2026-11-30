@@ -3,7 +3,7 @@
 // leer, se relaciona con su documento de la DIAN.
 import { contabilidad, mensajeDe } from "./contabilidad";
 import { leerFacturas, type Adjunto, type Factura, type LecturaFacturas } from "./facturas";
-import { cufesDelTexto, importesDelTexto, ivaDesdeImportes, leerPdf, relacionarPdf, type DocumentoConocido, type LecturaPdf } from "./pdf";
+import { cufesDelTexto, ivaDesdeTexto, leerPdf, relacionarPdf, type DocumentoConocido, type LecturaPdf } from "./pdf";
 
 export interface Subida {
   /** Lo que sirve para separar el IVA del informe. */
@@ -96,7 +96,7 @@ export async function subirFacturasACliente(p: Pedido): Promise<Subida> {
       problemas.push({ archivo: pdf.nombre, motivo: `No aparece el NIT de ${p.nombreEmpresa}: no se guardó.` });
       continue;
     }
-    const desglose = doc && texto ? ivaDesdeImportes(doc, importesDelTexto(texto)) : null;
+    const desglose = doc && texto ? ivaDesdeTexto(doc, texto) : null;
     const cufe = doc?.cufe ?? (cufesDelTexto(texto).length === 1 ? cufesDelTexto(texto)[0] : "");
     const partes = doc && {
       emisor: doc.emitida ? p.nit : doc.tercero,

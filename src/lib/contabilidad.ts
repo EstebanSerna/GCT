@@ -186,6 +186,7 @@ export interface DocumentoDian {
   conFactura: boolean;
   /** El IVA por tarifa se leyó de un PDF. */
   delPdf: boolean;
+  aMano: boolean;
   /** IVA por tarifa; null = hace falta la factura para separarlo. */
   tarifas: { tarifa: number; base: number; valor: number }[] | null;
   id: string;
@@ -205,13 +206,15 @@ export interface DocumentoDian {
 }
 
 /** Una factura guardada, como la usa el informe; sin IVA por tarifa si solo está el PDF. */
-export type FacturaConsultada = Omit<Factura, "iva" | "origen"> & { iva: Factura["iva"] | null; origen: "xml" | "pdf"; tienePdf: boolean };
+export type FacturaConsultada = Omit<Factura, "iva" | "origen"> & { iva: Factura["iva"] | null; origen: "xml" | "pdf" | "manual"; tienePdf: boolean };
 
 export interface FacturaGuardada {
   conDesglose: boolean;
   /** false = un PDF que no se pudo relacionar con ningún documento. */
   relacionada: boolean;
   tieneXml: boolean;
+  /** El IVA lo escribió o confirmó una persona. */
+  ivaManual: boolean;
   id: string;
   numero: string;
   fecha: string | null;
@@ -335,6 +338,9 @@ export const contabilidad = {
     post<{ nuevos: number; repetidos: number; meses: string[] }>(`${raiz(e)}/dian/cargar`, datos),
   guardarFactura: (e: string, datos: FormData) =>
     requestFormData<{ estado: "nueva" | "completada" | "relacionada" | "ya_estaba" }>(`${raiz(e)}/facturas`, datos),
+  escribirIva: (e: string, datos: Record<string, unknown>) =>
+    post<{ desglose: { iva: Factura["iva"]; sinIva: number } }>(`${raiz(e)}/facturas/iva`, datos),
+  verPdf: (e: string, cufe: string) => request<{ url: string }>(`${raiz(e)}/facturas/ver${consulta({ cufe })}`),
   documentosConocidos: (e: string) => request<{ documentos: DocumentoConocido[] }>(`${raiz(e)}/dian/conocidos`),
   facturas: (e: string, filtros: { mes?: string; q?: string } = {}) => request<ListadoFacturas>(`${raiz(e)}/facturas${consulta(filtros)}`),
   consultarFacturas: (e: string, cufes: string[]) => post<{ facturas: FacturaConsultada[] }>(`${raiz(e)}/facturas/consultar`, { cufes }),

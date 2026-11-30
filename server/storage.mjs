@@ -30,14 +30,16 @@ export async function subirArchivo(key, buffer, contentType) {
   );
 }
 
-export async function urlDescarga(key, nombreArchivo) {
+/** Enlace temporal. Con enPantalla, un PDF se abre en el navegador en vez de descargarse. */
+export async function urlDescarga(key, nombreArchivo, { enPantalla = false } = {}) {
   return getSignedUrl(
     client(),
     new GetObjectCommand({
       Bucket: bucketName(),
       Key: key,
       // Nombre simple para navegadores antiguos y el real (con tildes) aparte.
-      ResponseContentDisposition: `attachment; filename="${nombreArchivo.replace(/[^\x20-\x7E]|["\\]/g, "_")}"; filename*=UTF-8''${encodeURIComponent(nombreArchivo)}`,
+      ...(enPantalla ? { ResponseContentType: "application/pdf" } : {}),
+      ResponseContentDisposition: `${enPantalla ? "inline" : "attachment"}; filename="${nombreArchivo.replace(/[^\x20-\x7E]|["\\]/g, "_")}"; filename*=UTF-8''${encodeURIComponent(nombreArchivo)}`,
     }),
     { expiresIn: 300 } // 5 minutos — de sobra para que el navegador dispare la descarga
   );

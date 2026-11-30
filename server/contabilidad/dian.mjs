@@ -242,7 +242,8 @@ function desgloseDelDocumento(desglose, iva) {
 
 async function leerDocumentos(db, clienteId) {
   const { rows } = await db.query(
-    `SELECT d.*, to_char(d.fecha, 'YYYY-MM-DD') AS fecha_txt, f.desglose, (f.desglose IS NOT NULL AND f.xml_key IS NULL) AS desglose_pdf
+    `SELECT d.*, to_char(d.fecha, 'YYYY-MM-DD') AS fecha_txt, f.desglose, (f.desglose IS NOT NULL AND f.xml_key IS NULL AND f.iva_manual_en IS NULL) AS desglose_pdf,
+            (f.iva_manual_en IS NOT NULL) AS desglose_manual
      FROM contab_dian_documentos d
      LEFT JOIN contab_facturas f ON f.cliente_id = d.cliente_id AND f.cufe = lower(d.cufe)
      WHERE d.cliente_id = $1 ORDER BY d.fecha, d.id`,
@@ -266,6 +267,7 @@ async function leerDocumentos(db, clienteId) {
     total: aCentavos(r.total),
     ...desgloseDelDocumento(r.desglose, aCentavos(r.iva)),
     delPdf: r.desglose_pdf === true,
+    aMano: r.desglose_manual === true,
     omitido: r.omitido,
     comprobanteId: r.comprobante_id,
   }));
@@ -347,6 +349,7 @@ export async function listarDocumentos(req, res) {
         iva: d.iva / 100,
         conFactura: d.desglose !== null,
         delPdf: d.delPdf && d.desglose !== null,
+        aMano: d.aMano && d.desglose !== null,
         tarifas: d.iva > 0 ? (ivaPorTarifa(d)?.map((t) => ({ tarifa: t.tarifa, base: t.base / 100, valor: t.valor / 100 })) ?? null) : [],
         consumo: d.consumo / 100,
         total: d.total / 100,

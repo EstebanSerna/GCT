@@ -9,7 +9,7 @@ import { leerArchivo } from "../../lib/importacion";
 import { formatoNit } from "../../lib/informes";
 import { documentosDelInforme, esDeLaEmpresa, generarPreliminar, leerToken, nitDelCliente, type Lectura } from "../../lib/preliminar";
 import type { DocumentoConocido } from "../../lib/pdf";
-import type { Factura, LecturaFacturas } from "../../lib/facturas";
+import type { Factura, LecturaFacturas, ValorIva } from "../../lib/facturas";
 import { huboFacturas, resumenDeSubida, subirFacturasACliente } from "../../lib/facturasNube";
 import { InformeDian } from "./InformeDian";
 import { FacturasDian } from "./FacturasDian";
@@ -107,7 +107,7 @@ export default function Dian({ empresaId, cuentas, nombreEmpresa, nitEmpresa }: 
       const guardadas = await contabilidad.consultarFacturas(empresaId, cufes);
       // Una factura guardada solo como PDF puede no traer el IVA por tarifa.
       agregarFacturas(
-        guardadas.facturas.flatMap(({ iva, origen, tienePdf: _, ...f }) => (iva ? [{ ...f, iva, origen: origen === "pdf" ? ("pdf" as const) : undefined }] : []))
+        guardadas.facturas.flatMap(({ iva, origen, tienePdf: _, ...f }) => (iva ? [{ ...f, iva, origen: origen === "xml" ? undefined : origen }] : []))
       );
       marcarPdf(guardadas.facturas.filter((f) => f.tienePdf).map((f) => f.cufe));
     } catch (e) {
@@ -135,9 +135,9 @@ export default function Dian({ empresaId, cuentas, nombreEmpresa, nitEmpresa }: 
       });
       setProblemas(r.problemas);
       if (!huboFacturas(r)) throw new Error(r.problemas[0] ? `No se guardó ningún archivo. ${r.problemas[0].motivo}` : "No se encontraron facturas en esos archivos.");
-      // Lo que ya vino de un XML no se reemplaza con lo leído de un PDF.
-      const deXml = new Set(facturas.filter((f) => !f.origen).map((f) => f.cufe.toLowerCase()));
-      agregarFacturas(r.facturas.filter((f) => !f.origen || !deXml.has(f.cufe.toLowerCase())));
+      // Lo que vino de un XML o se escribió a mano no se reemplaza con lo leído de un PDF.
+      const firmes = new Set(facturas.filter((f) => f.origen !== "pdf").map((f) => f.cufe.toLowerCase()));
+      agregarFacturas(r.facturas.filter((f) => !f.origen || !firmes.has(f.cufe.toLowerCase())));
       marcarPdf(r.conPdf);
       if (datos?.meses.length) await cargar(mes);
       setExito(resumenDeSubida(r));
@@ -146,6 +146,40 @@ export default function Dian({ empresaId, cuentas, nombreEmpresa, nitEmpresa }: 
     } finally {
       setOcupado(null);
       setAvance("");
+    }
+  }
+
+  /** Guarda el IVA por tarifa escrito (o confirmado) a mano para un documento. */
+  async function escribirIva(doc: DocumentoConocido, valores: ValorIva[]) {
+    if (!token) return;
+    limpiar();
+    const partes = {
+      emisor: doc.emitida ? token.nit : doc.tercero,
+      emisorNombre: doc.emitida ? nombreEmpresa : doc.nombre,
+      receptor: doc.emitida ? doc.tercero : token.nit,
+      receptorNombre: doc.emitida ? doc.nombre : nombreEmpresa,
+    };
+    const tipo = doc.nota ? ("nota_credito" as const) : ("factura" as const);
+    const { desglose } = await contabilidad.escribirIva(empresaId, {
+      cufe: doc.cufe, numero: doc.referencia, fecha: doc.fecha, tipo, ...partes,
+      total: doc.total, consumo: doc.consumo, ivaDocumento: doc.iva, iva: valores,
+    });
+    agregarFacturas([
+      { archivo: "", cufe: doc.cufe, numero: doc.referencia, fecha: doc.fecha, tipo, ...partes, moneda: "COP", ...desglose, total: doc.total, origen: "manual" },
+    ]);
+    if (datos?.meses.length) await cargar(mes);
+  }
+
+  /** Abre el PDF en otra pestaña (se pide antes de esperar, para que el navegador lo permita). */
+  async function verPdf(cufe: string) {
+    const ventana = window.open("", "_blank");
+    try {
+      if (!ventana) throw new Error("Permite las ventanas emergentes de esta página para ver el PDF.");
+      ventana.opener = null;
+      ventana.location.href = (await contabilidad.verPdf(empresaId, cufe)).url;
+    } catch (e) {
+      ventana?.close();
+      setError(mensajeDe(e));
     }
   }
 
@@ -275,6 +309,8 @@ export default function Dian({ empresaId, cuentas, nombreEmpresa, nitEmpresa }: 
           clave={clave}
           onClave={setClave}
           conPdf={conPdf}
+          onEscribirIva={escribirIva}
+          onVerPdf={verPdf}
         />
       )}
 
@@ -386,7 +422,7 @@ export default function Dian({ empresaId, cuentas, nombreEmpresa, nitEmpresa }: 
                       {CLASE[d.clase] ?? d.clase} {d.documento} · {formatoFechaCorta(d.fecha)} · NIT {d.tercero}
                       {d.iva > 0 &&
                         (d.tarifas?.length
-                          ? d.tarifas.map((t) => ` · IVA ${t.tarifa}% ${pesos(t.valor)}`).join("") + (d.delPdf ? " (leído del PDF)" : d.conFactura ? " (factura)" : "")
+                          ? d.tarifas.map((t) => ` · IVA ${t.tarifa}% ${pesos(t.valor)}`).join("") + (d.aMano ? " (revisado a mano)" : d.delPdf ? " (leído del PDF)" : d.conFactura ? " (factura)" : "")
                           : ` · IVA ${pesos(d.iva)} (falta la factura)`)}
                       {d.comprobante && ` · en ${d.comprobante.referencia}`}
                     </p>

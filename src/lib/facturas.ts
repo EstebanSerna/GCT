@@ -24,8 +24,8 @@ export interface Factura {
   /** Valor de las líneas que no causan IVA (excluidas o no gravadas). */
   sinIva: number;
   total: number;
-  /** "pdf" cuando el IVA se leyó de un PDF y no del XML. */
-  origen?: "pdf";
+  /** Cuando el IVA no viene del XML: leído de un PDF o escrito por una persona. */
+  origen?: "pdf" | "manual";
   /** Los archivos originales, para guardarlos en la nube. */
   xml?: Adjunto;
   pdf?: Adjunto;

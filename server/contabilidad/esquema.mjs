@@ -180,4 +180,7 @@ export const MIGRACIONES_CONTABILIDAD = [
   `ALTER TABLE contab_facturas ALTER COLUMN xml_nombre DROP NOT NULL`,
   `ALTER TABLE contab_facturas ALTER COLUMN desglose DROP NOT NULL`,
   `ALTER TABLE contab_facturas ADD COLUMN IF NOT EXISTS pdf_huella TEXT`,
+  // IVA por tarifa escrito o confirmado por una persona: quién y cuándo.
+  `ALTER TABLE contab_facturas ADD COLUMN IF NOT EXISTS iva_manual_por INTEGER REFERENCES employees(id) ON DELETE SET NULL`,
+  `ALTER TABLE contab_facturas ADD COLUMN IF NOT EXISTS iva_manual_en TIMESTAMPTZ`,
 ];

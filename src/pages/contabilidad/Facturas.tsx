@@ -157,9 +157,15 @@ export default function Facturas({ empresaId, nombreEmpresa, nitEmpresa }: Datos
                     {f.sinIva > 0 && ` · Sin IVA ${pesos(f.sinIva)}`}
                   </p>
                   {!f.tieneXml && (
-                    <p className="text-[11px] text-folio-amber">
-                      Solo PDF ·{" "}
-                      {!f.relacionada ? "sin relacionar con la DIAN" : f.conDesglose ? "IVA leído del PDF: revisar" : "sin IVA por tarifa"}
+                    <p className={`text-[11px] ${f.ivaManual ? "text-folio-green" : "text-folio-amber"}`}>
+                      {f.tienePdf ? "Solo PDF" : "Sin archivo"} ·{" "}
+                      {f.ivaManual
+                        ? "IVA revisado a mano"
+                        : !f.relacionada
+                          ? "sin relacionar con la DIAN"
+                          : f.conDesglose
+                            ? "IVA leído del PDF: revisar"
+                            : "sin IVA por tarifa"}
                     </p>
                   )}
                   {f.subidaPor && <p className="text-[11px] text-ash-light">Subida por {f.subidaPor}</p>}

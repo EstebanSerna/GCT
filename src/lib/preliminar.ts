@@ -38,7 +38,7 @@ export const PLAN: Record<string, string> = {
   "519597": "Impuesto al consumo",
 };
 
-export type OrigenIva = "factura" | "pdf" | "token" | "sin_separar";
+export type OrigenIva = "factura" | "pdf" | "manual" | "token" | "sin_separar";
 
 export interface Desglose {
   origen: OrigenIva;
@@ -485,7 +485,7 @@ export function generarPreliminar(lectura: Lectura, nit: string, facturas: Factu
     iva: {
       resumen: resumenIva,
       detalle: detalleIva,
-      conFactura: detalleIva.filter((d) => d.desglose.origen === "factura" || d.desglose.origen === "pdf").length,
+      conFactura: detalleIva.filter((d) => ["factura", "pdf", "manual"].includes(d.desglose.origen)).length,
       delPdf: detalleIva.filter((d) => d.desglose.origen === "pdf").length,
       deducidos: detalleIva.filter((d) => d.desglose.origen === "token").length,
       pendientes,

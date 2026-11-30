@@ -81,6 +81,7 @@ export function prepararCuentas(filas, ctx) {
   const log = bitacora();
   const nuevas = new Map();
   let existentes = 0;
+  let repetidas = 0;
   for (const f of filas) {
     if (filaVacia(f)) continue;
     const codigo = leerCodigo(f.codigo);
@@ -103,7 +104,7 @@ export function prepararCuentas(filas, ctx) {
     if (previa) {
       if (nombreComparable(previa.nombre) !== nombreComparable(nombre)) {
         log.error(f.fila, `La cuenta ${codigo} está repetida con nombres distintos.`);
-      } else log.aviso(f.fila, `La cuenta ${codigo} está repetida; se toma una sola vez.`);
+      } else repetidas++;
       continue;
     }
     nuevas.set(codigo, { codigo, nombre, naturaleza: naturaleza || naturalezaPorCodigo(codigo), exigeTercero: esSi(f.exigeTercero), fila: f.fila });
@@ -118,6 +119,7 @@ export function prepararCuentas(filas, ctx) {
     }
   }
   if (existentes) log.aviso(null, `${plural(existentes, "cuenta ya existía y no se modifica", "cuentas ya existían y no se modifican")}.`);
+  if (repetidas) log.aviso(null, `${plural(repetidas, "fila repite una cuenta", "filas repiten una cuenta")}; cada cuenta se toma una sola vez.`);
   if (!nuevas.size && !log.errores.length) log.error(null, "No hay cuentas nuevas para importar.");
   return cerrar(log, { cuentas: [...nuevas.values()], resumen: { nuevas: nuevas.size, existentes } });
 }
@@ -266,9 +268,33 @@ export function prepararSaldos(filas, ctx, opciones) {
   const sumaTerceros = new Map();
   for (const l of leidas) if (l.conTercero) sumaTerceros.set(l.codigo, (sumaTerceros.get(l.codigo) ?? 0) + l.neto);
 
+  // Un balance trae todo el plan con sus nombres: se puede crear de una vez.
+  const cuentasNuevas = new Map();
+  if (opciones.crearCuentas) {
+    for (const l of leidas) {
+      const nombre = texto(l.f.nombreCuenta).slice(0, 200);
+      if (!nombre || ctx.cuentas.has(l.codigo) || cuentasNuevas.has(l.codigo)) continue;
+      cuentasNuevas.set(l.codigo, { codigo: l.codigo, nombre, naturaleza: naturalezaPorCodigo(l.codigo), exigeTercero: false, fila: l.f.fila });
+    }
+    for (const c of cuentasNuevas.values()) {
+      for (let largo = 1; largo < c.codigo.length; largo++) {
+        const superior = ctx.cuentas.get(c.codigo.slice(0, largo));
+        if (superior?.tieneMovimientos) log.error(c.fila, `La cuenta ${superior.codigo} ya tiene movimientos; no se puede crear la subcuenta ${c.codigo}.`);
+      }
+    }
+    const plan = new Map(ctx.cuentas);
+    for (const [codigo, c] of cuentasNuevas) plan.set(codigo, { ...c, id: null, activa: true });
+    ctx = { ...ctx, cuentas: plan };
+  }
+
   const padresPlan = codigosConHijas([...ctx.cuentas.keys()]);
   const reportadas = new Set();
   const terceros = new Map();
+  // Todos los terceros del balance, aunque su saldo sea cero: el movimiento
+  // posterior solo trae el NIT y necesita que ya existan con su nombre.
+  if (opciones.crearTerceros) {
+    for (const l of leidas) if (l.conTercero && texto(l.f.terceroNombre)) resolverTercero(l.f, ctx, terceros, opciones, log);
+  }
   const lineas = [];
   let subtotales = 0;
   let enCero = 0;
@@ -322,15 +348,18 @@ export function prepararSaldos(filas, ctx, opciones) {
     : [];
   return cerrar(log, {
     comprobantes,
+    cuentas: [...cuentasNuevas.values()],
     terceros: [...terceros.values()],
-    resumen: { lineas: lineas.length, debitos, creditos, subtotales, tercerosNuevos: terceros.size, fechaCorte },
+    resumen: { lineas: lineas.length, debitos, creditos, subtotales, cuentasNuevas: cuentasNuevas.size, tercerosNuevos: terceros.size, fechaCorte },
   });
 }
 
 /** Movimiento auxiliar: agrupa por tipo, número y fecha, y exige que cada grupo cuadre. */
 export function prepararMovimientos(filas, ctx, opciones) {
   const log = bitacora();
-  const decimal = formatoNumeros(filas, ["debito", "credito"], opciones.decimal, log);
+  // Algunos programas entregan una sola columna de valor y otra que dice Db o Cr.
+  const unaColumna = filas.some((f) => texto(f.naturaleza) !== "");
+  const decimal = formatoNumeros(filas, unaColumna ? ["valor", "valorBase"] : ["debito", "credito", "valorBase"], opciones.decimal, log);
   const padres = codigosConHijas([...ctx.cuentas.keys()]);
   const reportadas = new Set();
   const terceros = new Map();
@@ -360,8 +389,21 @@ export function prepararMovimientos(filas, ctx, opciones) {
       log.error(f.fila, `Fecha inválida: "${texto(f.fecha).slice(0, 30)}".`);
       continue;
     }
-    let debito = numero(f, "debito", decimal, log, "El débito");
-    let credito = numero(f, "credito", decimal, log, "El crédito");
+    let debito = 0;
+    let credito = 0;
+    if (unaColumna) {
+      const lado = leerNaturaleza(f.naturaleza);
+      if (!lado) {
+        log.error(f.fila, `No se reconoce si es débito o crédito: "${texto(f.naturaleza).slice(0, 20)}".`);
+        continue;
+      }
+      const valor = numero(f, "valor", decimal, log, "El valor");
+      if (lado === "debito") debito = valor;
+      else credito = valor;
+    } else {
+      debito = numero(f, "debito", decimal, log, "El débito");
+      credito = numero(f, "credito", decimal, log, "El crédito");
+    }
     if (debito < 0) {
       credito -= debito;
       debito = 0;
@@ -397,7 +439,17 @@ export function prepararMovimientos(filas, ctx, opciones) {
     const clave = `${fecha}|${referencia}`;
     let grupo = grupos.get(clave);
     if (!grupo) {
-      grupo = { tipo: "IM", fecha, referencia, descripcion: texto(f.descripcion).slice(0, 300) || `Importado ${referencia}`, lineas: [], fila: f.fila };
+      grupo = {
+        tipo: "IM",
+        fecha,
+        referencia,
+        fuenteCodigo: texto(f.tipoComprobante).slice(0, 20) || null,
+        fuenteNombre: texto(f.tipoNombre).slice(0, 80) || null,
+        documento: numeroOrigen,
+        descripcion: texto(f.descripcion).slice(0, 300) || texto(f.tipoNombre).slice(0, 80) || `Importado ${referencia}`,
+        lineas: [],
+        fila: f.fila,
+      };
       grupos.set(clave, grupo);
     }
     grupo.lineas.push({
@@ -406,6 +458,7 @@ export function prepararMovimientos(filas, ctx, opciones) {
       terceroDocumento: documento,
       descripcion: texto(f.descripcion).slice(0, 300) || null,
       documentoRef: texto(f.documentoRef).slice(0, 60) || null,
+      valorBase: leerNumero(f.valorBase, decimal) || null,
       debito,
       credito,
       fila: f.fila,

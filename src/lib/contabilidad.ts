@@ -65,6 +65,9 @@ export interface Comprobante {
   fecha: string;
   descripcion: string;
   referencia: string;
+  fuenteCodigo: string;
+  fuenteNombre: string;
+  documento: string;
   estado: EstadoComprobante;
   reversaDe: string | null;
   reversadoPor: string | null;
@@ -86,6 +89,7 @@ export interface Linea {
   descripcion: string;
   documentoRef: string;
   centroCosto: string;
+  valorBase: number;
   debito: number;
   credito: number;
 }
@@ -106,6 +110,7 @@ export interface EntradaComprobante {
     descripcion: string;
     documentoRef: string;
     centroCosto: string;
+    valorBase: number;
     debito: number;
     credito: number;
   }[];
@@ -123,7 +128,7 @@ export interface Importes {
 export interface Balance {
   desde: string;
   hasta: string;
-  filas: (Importes & { codigo: string; nombre: string; nivel: number; terceros: (Importes & { documento: string; nombre: string })[] })[];
+  filas: (Importes & { codigo: string; nombre: string; nivel: number; terceros: (Importes & { documento: string; dv?: string; nombre: string })[] })[];
   totales: { anteriorDebito: number; anteriorCredito: number; debitos: number; creditos: number; finalDebito: number; finalCredito: number };
 }
 
@@ -157,6 +162,47 @@ export interface Auxiliar extends Diario {
   saldoFinal: number;
 }
 
+export interface LineaMovimiento {
+  comprobante: string;
+  nombre: string;
+  cuenta: string;
+  fecha: string;
+  documento: string;
+  documentoRef: string;
+  detalle: string;
+  naturaleza: "Db" | "Cr";
+  nit: string;
+  dv: string;
+  valor: number;
+  valorBase: number;
+}
+
+export type EstadoDian = "pendiente" | "en_revision" | "causado" | "omitido";
+
+export interface DocumentoDian {
+  id: string;
+  clase: string;
+  fecha: string;
+  documento: string;
+  tercero: string;
+  nombre: string;
+  iva: number;
+  consumo: number;
+  total: number;
+  estado: EstadoDian;
+  comprobante: { id: string; referencia: string } | null;
+  avisos: string[];
+  motivo: string | null;
+  propuesta: { origen: string; lineas: { codigo: string; nombre: string; debito: number; credito: number }[] } | null;
+}
+
+export interface ListadoDian {
+  meses: string[];
+  mes: string | null;
+  documentos: DocumentoDian[];
+  eventos: number;
+}
+
 export type TipoImportacion = "cuentas" | "terceros" | "saldos" | "movimientos";
 
 export interface OpcionesImportacion {
@@ -165,6 +211,8 @@ export interface OpcionesImportacion {
   decimal?: "auto" | "coma" | "punto";
   heredarCuenta?: boolean;
   crearTerceros?: boolean;
+  crearCuentas?: boolean;
+  unaColumna?: boolean;
 }
 
 export interface Mensaje {
@@ -240,6 +288,16 @@ export const contabilidad = {
     datos.append("archivo", archivo);
     return requestFormData<{ comprobante: ComprobanteDetalle }>(`${raiz(e)}/comprobantes/${id}/soporte`, datos);
   },
+  contabilizarVarios: (e: string, ids: string[]) =>
+    post<{ contabilizados: number; rechazados: { id: string; motivo: string }[] }>(`${raiz(e)}/comprobantes/contabilizar`, { ids }),
+  dian: (e: string, mes?: string) => request<ListadoDian>(`${raiz(e)}/dian${consulta({ mes })}`),
+  cargarDian: (e: string, datos: { filas: Record<string, unknown>[]; archivoNombre: string }) =>
+    post<{ nuevos: number; repetidos: number; meses: string[] }>(`${raiz(e)}/dian/cargar`, datos),
+  causarDian: (e: string, documentos: { id: string; cuenta?: string }[]) =>
+    post<{ creados: string[]; rechazados: { id: string; documento: string; motivo: string }[] }>(`${raiz(e)}/dian/causar`, { documentos }),
+  omitirDian: (e: string, id: string, omitido: boolean) => post<{ ok: true }>(`${raiz(e)}/dian/documentos/${id}/omitir`, { omitido }),
+  movimiento: (e: string, f: { desde: string; hasta: string }) =>
+    request<{ desde: string; hasta: string; lineas: LineaMovimiento[]; hayMas: boolean }>(`${raiz(e)}/libros/movimiento${consulta(f)}`),
   urlSoporte: (e: string, documentoId: string) => request<{ url: string }>(`${raiz(e)}/soportes/${documentoId}`),
 
   balance: (e: string, f: { desde: string; hasta: string; porTercero?: string }) => request<Balance>(`${raiz(e)}/libros/balance${consulta(f)}`),

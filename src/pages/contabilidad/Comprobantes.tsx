@@ -25,7 +25,9 @@ import { Aviso, Boton, Campo, Cargando, Vacio, entrada, tarjeta } from "./ui";
 
 type Mensaje = { tipo: "error" | "ok"; texto: string } | null;
 
-const nombreDe = (c: Comprobante) => (c.numero === null ? `${c.tipo} (sin número)` : `${c.tipo}-${c.numero}`);
+const nombreDe = (c: Comprobante) =>
+  c.fuenteCodigo ? `${c.fuenteCodigo}-${c.documento}` : c.numero === null ? `${c.tipo} (sin número)` : `${c.tipo}-${c.numero}`;
+const claseDe = (c: Comprobante) => c.fuenteNombre || TIPO_COMPROBANTE[c.tipo];
 
 const FILTROS = [
   { id: "", titulo: "Todos" },
@@ -45,12 +47,17 @@ export default function Comprobantes(datos: DatosContables) {
   const [lista, setLista] = useState<Comprobante[] | null>(null);
   const [hayMas, setHayMas] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [marcados, setMarcados] = useState<Set<string>>(new Set());
+  const [contabilizando, setContabilizando] = useState(false);
+  const [resultado, setResultado] = useState<string | null>(null);
+  const enBloque = filtro === "por_revisar" && datos.puedeAprobar;
 
   const cargar = useCallback(async () => {
     try {
       const r = await contabilidad.comprobantes(datos.empresaId, { estado: filtro });
       setLista(r.comprobantes);
       setHayMas(r.hayMas);
+      setMarcados(new Set());
       setError(null);
     } catch (e) {
       setError(mensajeDe(e));
@@ -60,6 +67,24 @@ export default function Comprobantes(datos: DatosContables) {
   useEffect(() => {
     if (abierto === null) void cargar();
   }, [abierto, cargar]);
+
+  async function contabilizarMarcados() {
+    if (!window.confirm(`¿Contabilizar ${marcados.size} comprobantes? Después solo se pueden corregir reversándolos.`)) return;
+    setError(null);
+    setResultado(null);
+    setContabilizando(true);
+    try {
+      const r = await contabilidad.contabilizarVarios(datos.empresaId, [...marcados]);
+      setResultado(
+        `Se contabilizaron ${r.contabilizados}.` + (r.rechazados.length ? ` No se pudieron ${r.rechazados.length}: ${r.rechazados[0].motivo}` : "")
+      );
+      await cargar();
+    } catch (e) {
+      setError(mensajeDe(e));
+    } finally {
+      setContabilizando(false);
+    }
+  }
 
   if (datos.cuentas.length === 0) {
     return (
@@ -100,22 +125,53 @@ export default function Comprobantes(datos: DatosContables) {
       </div>
 
       {error && <Aviso>{error}</Aviso>}
+      {resultado && <Aviso tipo="ok">{resultado}</Aviso>}
+      {enBloque && lista && lista.length > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <label className="flex items-center gap-2 text-sm text-ink">
+            <input
+              type="checkbox"
+              checked={marcados.size === lista.length}
+              onChange={(e) => setMarcados(new Set(e.target.checked ? lista.map((c) => c.id) : []))}
+            />
+            Marcar todos
+          </label>
+          <Boton ocupado={contabilizando} disabled={!marcados.size} onClick={contabilizarMarcados}>
+            Contabilizar {marcados.size || ""} marcados
+          </Boton>
+        </div>
+      )}
       {lista === null && !error && <Cargando />}
       {lista?.length === 0 && <Vacio>No hay comprobantes en esta vista.</Vacio>}
       {lista && lista.length > 0 && (
         <div className="flex flex-col gap-2">
           {lista.map((c) => (
+            <div key={c.id} className="flex items-center gap-2.5">
+            {enBloque && (
+              <input
+                type="checkbox"
+                aria-label={`Marcar ${nombreDe(c)}`}
+                checked={marcados.has(c.id)}
+                onChange={(e) =>
+                  setMarcados((actual) => {
+                    const nuevo = new Set(actual);
+                    if (e.target.checked) nuevo.add(c.id);
+                    else nuevo.delete(c.id);
+                    return nuevo;
+                  })
+                }
+              />
+            )}
             <button
-              key={c.id}
               onClick={() => abrir(c.id)}
-              className={`${tarjeta} grid grid-cols-[1fr_auto] items-center gap-x-4 gap-y-1 px-4 py-3 text-left hover:border-magenta/40`}
+              className={`${tarjeta} grid min-w-0 flex-1 grid-cols-[1fr_auto] items-center gap-x-4 gap-y-1 px-4 py-3 text-left hover:border-magenta/40`}
             >
               <span className="min-w-0">
                 <span className="block truncate text-sm font-medium text-ink">
                   {nombreDe(c)} · {c.descripcion}
                 </span>
                 <span className="block truncate text-xs text-ash">
-                  {formatoFechaCorta(c.fecha)} · {TIPO_COMPROBANTE[c.tipo]}
+                  {formatoFechaCorta(c.fecha)} · {claseDe(c)}
                   {c.referencia && ` · origen ${c.referencia}`}
                   {c.reversadoPor && " · reversado"}
                   {c.reversaDe && " · es una reversión"}
@@ -128,6 +184,7 @@ export default function Comprobantes(datos: DatosContables) {
                 </span>
               </span>
             </button>
+            </div>
           ))}
           {hayMas && <p className="text-center text-xs text-ash">Se muestran los 500 más recientes. Usa los libros para consultar el resto.</p>}
         </div>
@@ -204,6 +261,7 @@ interface Renglon {
   descripcion: string;
   documentoRef: string;
   centroCosto: string;
+  valorBase: string;
   debito: string;
   credito: string;
 }
@@ -222,6 +280,7 @@ const renglon = (base: Partial<Renglon> = {}): Renglon => ({
   descripcion: "",
   documentoRef: "",
   centroCosto: "",
+  valorBase: "",
   debito: "",
   credito: "",
   ...base,
@@ -252,6 +311,7 @@ function Editor({
             descripcion: l.descripcion,
             documentoRef: l.documentoRef,
             centroCosto: l.centroCosto,
+            valorBase: l.valorBase ? pesos(l.valorBase) : "",
             debito: l.debito ? pesos(l.debito) : "",
             credito: l.credito ? pesos(l.credito) : "",
           })
@@ -294,13 +354,15 @@ function Editor({
         if (documento && !tercero) throw new Error(`Línea ${i + 1}: el tercero "${r.tercero}" no existe. Créalo en la pestaña Terceros.`);
         const debito = leerValor(r.debito);
         const credito = leerValor(r.credito);
-        if (Number.isNaN(debito) || Number.isNaN(credito)) throw new Error(`Línea ${i + 1}: hay un valor que no es un número.`);
+        const valorBase = leerValor(r.valorBase);
+        if (Number.isNaN(debito) || Number.isNaN(credito) || Number.isNaN(valorBase)) throw new Error(`Línea ${i + 1}: hay un valor que no es un número.`);
         return {
           cuentaId: cuenta.id,
           terceroId: tercero?.id ?? null,
           descripcion: r.descripcion,
           documentoRef: r.documentoRef,
           centroCosto: r.centroCosto,
+          valorBase,
           debito,
           credito,
         };
@@ -445,6 +507,14 @@ function Editor({
                 value={r.centroCosto}
                 onChange={(e) => cambiar(r.clave, { centroCosto: e.target.value })}
               />
+              <input
+                inputMode="decimal"
+                aria-label={`Base gravable, ${n}`}
+                placeholder="Base gravable"
+                className={`${entrada} text-right text-xs`}
+                value={r.valorBase}
+                onChange={(e) => cambiar(r.clave, { valorBase: e.target.value })}
+              />
             </div>
           );
         })}
@@ -566,7 +636,7 @@ function Lectura({
             {nombreDe(c)} · {c.descripcion}
           </h2>
           <p className="text-sm text-ash">
-            {formatoFechaCorta(c.fecha)} · {TIPO_COMPROBANTE[c.tipo]}
+            {formatoFechaCorta(c.fecha)} · {claseDe(c)}
             {c.referencia && ` · origen ${c.referencia}`}
             {c.contabilizadoPorNombre && ` · contabilizó ${c.contabilizadoPorNombre}`}
           </p>

@@ -1,15 +1,23 @@
 // Libros contables: balance de prueba, diario y auxiliar por cuenta.
 import { useState, type FormEvent } from "react";
-import { contabilidad, descargarTabla, pesos, saldo, type Auxiliar, type Balance, type Diario, mensajeDe } from "../../lib/contabilidad";
+import { contabilidad, descargarTabla, pesos, saldo, type Auxiliar, type Balance, type Diario, type LineaMovimiento, mensajeDe } from "../../lib/contabilidad";
+import { descargarExcel } from "../../lib/excel";
+import { balancePorNit, formatoNit, movimientoPorComprobante } from "../../lib/informes";
 import { hoyISO } from "../../lib/tareas";
 import type { DatosContables } from "./Empresa";
 import { Aviso, Boton, Campo, Vacio, entrada, tarjeta } from "./ui";
 
-type Libro = "balance" | "diario" | "auxiliar";
-type Resultado = { libro: "balance"; datos: Balance } | { libro: "diario"; datos: Diario } | { libro: "auxiliar"; datos: Auxiliar };
+type Libro = "balance" | "movimiento" | "diario" | "auxiliar";
+type Movimientos = { hasta: string; lineas: LineaMovimiento[]; hayMas: boolean };
+type Resultado =
+  | { libro: "balance"; datos: Balance }
+  | { libro: "movimiento"; datos: Movimientos }
+  | { libro: "diario"; datos: Diario }
+  | { libro: "auxiliar"; datos: Auxiliar };
 
 const LIBROS: { id: Libro; titulo: string }[] = [
   { id: "balance", titulo: "Balance de prueba" },
+  { id: "movimiento", titulo: "Movimiento por comprobante" },
   { id: "diario", titulo: "Libro diario" },
   { id: "auxiliar", titulo: "Auxiliar / mayor" },
 ];
@@ -25,8 +33,9 @@ const NIVELES = [
 const celda = "py-1.5 pr-3 text-right font-mono whitespace-nowrap";
 const titulo = "border-b border-ink/10 text-left font-mono text-[10px] uppercase tracking-wider text-ash";
 
-export default function Libros({ empresaId, cuentas, terceros, nombreEmpresa }: DatosContables & { nombreEmpresa: string }) {
+export default function Libros({ empresaId, cuentas, terceros, nombreEmpresa, nitEmpresa }: DatosContables & { nombreEmpresa: string; nitEmpresa: string }) {
   const hoy = hoyISO();
+  const encabezado = { empresa: nombreEmpresa, nit: nitEmpresa };
   const [libro, setLibro] = useState<Libro>("balance");
   const [desde, setDesde] = useState(`${hoy.slice(0, 4)}-01-01`);
   const [hasta, setHasta] = useState(hoy);
@@ -45,6 +54,8 @@ export default function Libros({ empresaId, cuentas, terceros, nombreEmpresa }: 
     try {
       if (libro === "balance") {
         setResultado({ libro, datos: await contabilidad.balance(empresaId, { desde, hasta, porTercero: porTercero ? "1" : "" }) });
+      } else if (libro === "movimiento") {
+        setResultado({ libro, datos: await contabilidad.movimiento(empresaId, { desde, hasta }) });
       } else if (libro === "diario") {
         setResultado({ libro, datos: await contabilidad.diario(empresaId, { desde, hasta }) });
       } else {
@@ -64,9 +75,23 @@ export default function Libros({ empresaId, cuentas, terceros, nombreEmpresa }: 
 
   const archivo = (nombre: string) => `${nombre}-${nombreEmpresa.replace(/[^\p{L}\p{N}]+/gu, "-")}-${desde}-a-${hasta}.csv`;
 
+  async function excelPorNit() {
+    setError(null);
+    try {
+      const datos = await contabilidad.balance(empresaId, { desde, hasta, porTercero: "1" });
+      await descargarExcel(balancePorNit(datos, encabezado), archivo("balance-por-nit").replace(/csv$/, "xlsx"));
+    } catch (err) {
+      setError(mensajeDe(err));
+    }
+  }
+
   function descargar() {
     if (!resultado) return;
-    if (resultado.libro === "balance") {
+    if (resultado.libro === "movimiento") {
+      descargarExcel(movimientoPorComprobante(resultado.datos.lineas, resultado.datos.hasta, encabezado), archivo("movimiento").replace(/csv$/, "xlsx")).catch((e) =>
+        setError(mensajeDe(e))
+      );
+    } else if (resultado.libro === "balance") {
       const filas = resultado.datos.filas.flatMap((f) => [
         [f.codigo, f.nombre, "", "", f.saldoAnterior, f.debitos, f.creditos, f.saldoFinal],
         ...f.terceros.map((t) => [f.codigo, f.nombre, t.documento, t.nombre, t.saldoAnterior, t.debitos, t.creditos, t.saldoFinal]),
@@ -159,14 +184,22 @@ export default function Libros({ empresaId, cuentas, terceros, nombreEmpresa }: 
         </Boton>
         {resultado && (
           <Boton variante="secundario" onClick={descargar}>
-            Descargar
+            {resultado.libro === "movimiento" ? "Descargar Excel" : "Descargar"}
+          </Boton>
+        )}
+        {libro === "balance" && (
+          <Boton variante="secundario" onClick={excelPorNit}>
+            Excel por NIT
           </Boton>
         )}
       </form>
 
       {error && <Aviso>{error}</Aviso>}
       {resultado?.libro === "balance" && <TablaBalance datos={resultado.datos} nivel={nivel} />}
-      {resultado && resultado.libro !== "balance" && <TablaMovimientos datos={resultado.datos} auxiliar={resultado.libro === "auxiliar" ? resultado.datos : null} />}
+      {resultado?.libro === "movimiento" && <TablaComprobantes datos={resultado.datos} />}
+      {(resultado?.libro === "diario" || resultado?.libro === "auxiliar") && (
+        <TablaMovimientos datos={resultado.datos} auxiliar={resultado.libro === "auxiliar" ? resultado.datos : null} />
+      )}
     </div>
   );
 }
@@ -220,6 +253,53 @@ function TablaBalance({ datos, nivel }: { datos: Balance; nivel: number }) {
         </table>
       </div>
       <p className="text-xs text-ash">Db = saldo débito · Cr = saldo crédito. Solo incluye comprobantes contabilizados.</p>
+    </div>
+  );
+}
+
+function TablaComprobantes({ datos }: { datos: Movimientos }) {
+  if (!datos.lineas.length) return <Vacio>No hay movimientos contabilizados en ese periodo.</Vacio>;
+  const filas = datos.lineas.slice(0, 1000);
+  const total = (n: "Db" | "Cr") => datos.lineas.filter((l) => l.naturaleza === n).reduce((s, l) => s + Math.round(l.valor * 100), 0) / 100;
+  return (
+    <div className="flex flex-col gap-3">
+      <p className="font-mono text-xs text-ink">
+        {datos.lineas.length} líneas · Débitos {pesos(total("Db"))} · Créditos {pesos(total("Cr"))}
+      </p>
+      <div className={`${tarjeta} overflow-x-auto px-4 py-2`}>
+        <table className="w-full min-w-[900px] text-xs">
+          <thead>
+            <tr className={titulo}>
+              {["Comprobante", "Documento", "Fecha", "Cuenta", "NIT", "Detalle", "Id"].map((t) => (
+                <th key={t} className="py-2 pr-3">
+                  {t}
+                </th>
+              ))}
+              <th className="py-2 pr-3 text-right">Valor</th>
+              <th className="py-2 text-right">Base</th>
+            </tr>
+          </thead>
+          <tbody>
+            {filas.map((l, i) => (
+              <tr key={i} className="border-b border-ink/5">
+                <td className="py-1 pr-3">
+                  {l.comprobante} {l.nombre}
+                </td>
+                <td className="py-1 pr-3 font-mono">{l.documento}</td>
+                <td className="whitespace-nowrap py-1 pr-3 font-mono">{l.fecha}</td>
+                <td className="py-1 pr-3 font-mono">{l.cuenta}</td>
+                <td className="whitespace-nowrap py-1 pr-3 font-mono">{formatoNit(l.nit, l.dv)}</td>
+                <td className="py-1 pr-3 text-ash">{l.detalle}</td>
+                <td className="py-1 pr-3 font-mono">{l.naturaleza}</td>
+                <td className={celda}>{pesos(l.valor)}</td>
+                <td className={`${celda} pr-0`}>{l.valorBase ? pesos(l.valorBase) : ""}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {datos.lineas.length > filas.length && <p className="text-center text-xs text-ash">Se muestran 1.000 líneas; el Excel incluye todas las consultadas.</p>}
+      {datos.hayMas && <p className="text-center text-xs text-folio-red">Hay más de 60.000 líneas: acorta el periodo.</p>}
     </div>
   );
 }

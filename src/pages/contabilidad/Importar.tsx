@@ -12,7 +12,7 @@ import {
   type TipoImportacion,
   mensajeDe,
 } from "../../lib/contabilidad";
-import { TIPOS, camposDe, construirFilas, detectarEncabezado, emparejar, leerArchivo, normalizar, plantillaGct, type Hoja } from "../../lib/importacion";
+import { TIPOS, camposDe, construirFilas, detectarEncabezado, emparejar, leerArchivo, normalizar, plantillaGct, reconocer, type Hoja } from "../../lib/importacion";
 import type { DatosContables } from "./Empresa";
 import { Aviso, Boton, Campo, entrada, tarjeta } from "./ui";
 
@@ -35,6 +35,7 @@ export default function Importar(datos: DatosContables) {
   const [plantillas, setPlantillas] = useState<Plantilla[]>([]);
   const [nombrePlantilla, setNombrePlantilla] = useState("");
   const [historial, setHistorial] = useState<Importacion[]>([]);
+  const [reconocido, setReconocido] = useState<string | null>(null);
 
   const cargarHistorial = useCallback(
     () => contabilidad.importaciones(empresaId).then((r) => setHistorial(r.importaciones)),
@@ -57,9 +58,19 @@ export default function Importar(datos: DatosContables) {
     setError(null);
   };
 
-  function proponer(h: Hoja, t: TipoImportacion, o: OpcionesImportacion, encabezado = detectarEncabezado(h.filas, t)) {
-    setFilaEncabezado(encabezado);
-    setColumnas(emparejar(h.filas[encabezado] ?? [], camposDe(t, o)));
+  function proponer(h: Hoja, t: TipoImportacion, o: OpcionesImportacion, encabezado?: number) {
+    // Si es un reporte conocido (y no se está corrigiendo a mano), se empareja solo.
+    const conocido = encabezado === undefined ? reconocer(h.filas, t) : null;
+    setReconocido(conocido?.nombre ?? null);
+    if (conocido) {
+      setOpciones({ ...OPCIONES_INICIALES, ...conocido.opciones, fechaCorte: conocido.opciones.fechaCorte ?? o.fechaCorte });
+      setFilaEncabezado(conocido.filaEncabezado);
+      setColumnas(conocido.columnas);
+      return;
+    }
+    const fila = encabezado ?? detectarEncabezado(h.filas, t);
+    setFilaEncabezado(fila);
+    setColumnas(emparejar(h.filas[fila] ?? [], camposDe(t, o)));
   }
 
   async function elegirArchivo(f: File | undefined) {
@@ -72,7 +83,13 @@ export default function Importar(datos: DatosContables) {
       const primera = Math.max(0, hojas.findIndex((h) => h.filas.length > 1));
       setArchivo({ nombre: f.name, hojas });
       setIndiceHoja(primera);
-      proponer(hojas[primera], tipo, opciones);
+      // Un reporte conocido decide también qué se está cargando.
+      let destino = tipo;
+      const filas = hojas[primera].filas;
+      if (reconocer(filas, "movimientos")) destino = "movimientos";
+      else if (reconocer(filas, "saldos") && (!reconocer(filas, tipo) || (tipo === "cuentas" && !datos.cuentas.length))) destino = "saldos";
+      setTipo(destino);
+      proponer(hojas[primera], destino, opciones);
     } catch (e) {
       setArchivo(null);
       setError(mensajeDe(e));
@@ -91,7 +108,9 @@ export default function Importar(datos: DatosContables) {
     invalidar();
     const nuevas = { ...opciones, ...cambios };
     setOpciones(nuevas);
-    if (cambios.signo && hoja) proponer(hoja, tipo, nuevas, filaEncabezado);
+    if ((cambios.signo !== undefined || cambios.unaColumna !== undefined || cambios.crearCuentas !== undefined) && hoja) {
+      proponer(hoja, tipo, nuevas, filaEncabezado);
+    }
   }
 
   function usarPlantilla(id: string) {
@@ -230,6 +249,7 @@ export default function Importar(datos: DatosContables) {
       {hoja && archivo && (
         <section className={`${tarjeta} flex flex-col gap-4 p-4 sm:p-5`}>
           <h2 className="font-display text-lg font-semibold text-ink">2. Qué columna es cada dato</h2>
+          {reconocido && <Aviso tipo="ok">Reconocí el formato “{reconocido}”: las columnas y opciones ya quedaron puestas.</Aviso>}
           <div className="flex flex-wrap items-end gap-3">
             {delTipo.length > 0 && (
               <Campo etiqueta="Usar una plantilla guardada">
@@ -311,6 +331,17 @@ export default function Importar(datos: DatosContables) {
                 <input type="checkbox" checked={opciones.heredarCuenta ?? false} onChange={(e) => cambiarOpciones({ heredarCuenta: e.target.checked })} />
                 Las filas sin cuenta usan la cuenta de arriba
               </label>
+              {tipo === "saldos" ? (
+                <label className="flex items-center gap-2">
+                  <input type="checkbox" checked={opciones.crearCuentas ?? false} onChange={(e) => cambiarOpciones({ crearCuentas: e.target.checked })} />
+                  Crear las cuentas que falten
+                </label>
+              ) : (
+                <label className="flex items-center gap-2">
+                  <input type="checkbox" checked={opciones.unaColumna ?? false} onChange={(e) => cambiarOpciones({ unaColumna: e.target.checked })} />
+                  El valor viene en una sola columna con Db / Cr
+                </label>
+              )}
             </div>
           )}
 
@@ -414,6 +445,7 @@ const RESUMEN: Record<string, string> = {
   debitos: "Total débitos",
   creditos: "Total créditos",
   tercerosNuevos: "Terceros que se crearán",
+  cuentasNuevas: "Cuentas que se crearán",
   subtotales: "Subtotales ignorados",
   fechaCorte: "Fecha de corte",
 };

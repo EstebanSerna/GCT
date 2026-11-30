@@ -62,6 +62,51 @@ export async function libroDiario(req, res) {
   });
 }
 
+// Clase de comprobante para los que se registran aquí sin una propia.
+const FUENTE_DE_TIPO = {
+  SI: ["SI", "SALDOS INICIALES"], RC: ["00001", "RECIBOS DE CAJA"], CE: ["00002", "COMPROBANTE DE EGRESO"],
+  CC: ["00004", "CAUSACIONES Y COMPRAS"], NC: ["00005", "NOTAS DE CONTABILIDAD"], FV: ["00009", "FACTURA ELECTRONICA"], IM: ["IM", "IMPORTADO"],
+};
+const LIMITE_MOVIMIENTO = 60_000;
+
+/** Listado de movimiento por comprobante (todas las líneas, ordenadas por clase y documento). */
+export async function movimientoPorComprobante(req, res) {
+  const { desde, hasta } = rango(req);
+  const { rows } = await getPool().query(
+    `SELECT k.id AS comprobante_id, k.tipo, k.numero, k.fuente_codigo, k.fuente_nombre, k.documento,
+            to_char(k.fecha, 'YYYY-MM-DD') AS fecha, COALESCE(m.descripcion, k.descripcion) AS detalle,
+            m.documento_ref, m.debito, m.credito, m.valor_base, c.codigo, t.documento AS nit, t.dv
+     FROM contab_movimientos m
+     JOIN contab_comprobantes k ON k.id = m.comprobante_id
+     JOIN contab_cuentas c ON c.id = m.cuenta_id
+     LEFT JOIN contab_terceros t ON t.id = m.tercero_id
+     WHERE k.cliente_id = $1 AND k.estado = 'contabilizado' AND k.fecha BETWEEN $2 AND $3
+     ORDER BY COALESCE(k.fuente_codigo, k.tipo), COALESCE(k.documento, lpad(k.numero::text, 9, '0')), k.id, m.linea, m.id
+     LIMIT ${LIMITE_MOVIMIENTO + 1}`,
+    [req.empresa.id, desde, hasta]
+  );
+  const lineas = rows.slice(0, LIMITE_MOVIMIENTO).map((r) => {
+    const [codigo, nombre] = r.fuente_codigo ? [r.fuente_codigo, r.fuente_nombre ?? ""] : FUENTE_DE_TIPO[r.tipo];
+    const documento = r.documento ?? String(r.numero).padStart(9, "0");
+    const debito = aCentavos(r.debito);
+    return {
+      comprobante: codigo,
+      nombre,
+      cuenta: r.codigo,
+      fecha: r.fecha,
+      documento,
+      documentoRef: r.documento_ref ?? documento,
+      detalle: r.detalle ?? "",
+      naturaleza: debito > 0 ? "Db" : "Cr",
+      nit: r.nit ?? "",
+      dv: r.dv ?? "",
+      valor: pesos(debito > 0 ? debito : aCentavos(r.credito)),
+      valorBase: pesos(aCentavos(r.valor_base)),
+    };
+  });
+  res.json({ desde, hasta, lineas, hayMas: rows.length > LIMITE_MOVIMIENTO });
+}
+
 /** Movimientos de una cuenta (incluye subcuentas), con saldo corrido. Positivo = débito. */
 export async function libroAuxiliar(req, res) {
   const { desde, hasta } = rango(req);
@@ -136,7 +181,7 @@ export async function balancePrueba(req, res) {
     credito: aCentavos(r.credito),
   }));
   const { filas, totales } = construirBalance(await cargarCuentas(db, req.empresa.id), sumas);
-  const { rows: terceros } = await db.query("SELECT id, documento, nombre FROM contab_terceros WHERE cliente_id = $1", [req.empresa.id]);
+  const { rows: terceros } = await db.query("SELECT id, documento, dv, nombre FROM contab_terceros WHERE cliente_id = $1", [req.empresa.id]);
   const porId = new Map(terceros.map((t) => [t.id, t]));
   const importes = (f) => ({
     saldoAnterior: pesos(f.saldoAnterior),
@@ -155,6 +200,7 @@ export async function balancePrueba(req, res) {
       terceros: f.terceros
         .map((t) => ({
           documento: porId.get(t.terceroId)?.documento ?? "",
+          dv: porId.get(t.terceroId)?.dv ?? "",
           nombre: porId.get(t.terceroId)?.nombre ?? "Sin tercero",
           ...importes(t),
         }))

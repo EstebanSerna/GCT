@@ -58,7 +58,7 @@ export function digitoVerificacion(nit) {
 export function leerDocumento(v) {
   const limpio = texto(v).replace(/[\s.,]/g, "").toUpperCase();
   if (!limpio) return null;
-  const conDv = limpio.match(/^(\d{5,15})-(\d)$/);
+  const conDv = limpio.match(/^(\d{3,15})-(\d)$/);
   if (conDv) return { documento: conDv[1], dv: conDv[2] };
   const documento = limpio.replace(/-/g, "");
   return /^[A-Z0-9]{3,20}$/.test(documento) ? { documento, dv: null } : null;
@@ -71,12 +71,23 @@ export function fechaValida(iso) {
   return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === iso && anio >= 1900 && anio <= 2200;
 }
 
-/** Acepta ISO, dd/mm/aaaa (formato colombiano), aaaa/mm/dd y el número de serie de Excel. */
+const MESES = { ene: 1, jan: 1, feb: 2, mar: 3, abr: 4, apr: 4, may: 5, jun: 6, jul: 7, ago: 8, aug: 8, sep: 9, oct: 10, nov: 11, dic: 12, dec: 12 };
+
+/** "Oct/31/2026" y "31-Oct-2026" pasan a números para tratarlos como los demás. */
+function mesEnNumero(t) {
+  let m = t.match(/^([a-z]{3})[a-z]*[-/. ](\d{1,2})[-/. ](\d{4})$/i);
+  if (m && MESES[m[1].toLowerCase()]) return `${m[2]}/${MESES[m[1].toLowerCase()]}/${m[3]}`;
+  m = t.match(/^(\d{1,2})[-/. ]([a-z]{3})[a-z]*[-/. ](\d{4})$/i);
+  if (m && MESES[m[2].toLowerCase()]) return `${m[1]}/${MESES[m[2].toLowerCase()]}/${m[3]}`;
+  return t;
+}
+
+/** Acepta ISO, dd/mm/aaaa (formato colombiano), aaaa/mm/dd, mes en letras y el número de serie de Excel. */
 export function leerFecha(v) {
   if (typeof v === "number" && v > 20000 && v < 80000) {
     return new Date(Date.UTC(1899, 11, 30) + Math.floor(v) * 86_400_000).toISOString().slice(0, 10);
   }
-  const t = texto(v);
+  const t = mesEnNumero(texto(v));
   let m = t.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})(?:[T\s].*)?$/);
   let iso = null;
   if (m) iso = `${m[1]}-${m[2].padStart(2, "0")}-${m[3].padStart(2, "0")}`;

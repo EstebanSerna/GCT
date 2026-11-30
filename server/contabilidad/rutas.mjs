@@ -8,6 +8,7 @@ import { actualizarCuenta, actualizarTercero, crearCuenta, crearTercero, listarC
 import {
   accionComprobante,
   actualizarComprobante,
+  contabilizarVarios,
   crearComprobante,
   descargarSoporteComprobante,
   listarComprobantes,
@@ -15,12 +16,13 @@ import {
   verComprobante,
 } from "./comprobantes.mjs";
 import { ErrorContable } from "./comun.mjs";
+import { cargarReporte, causarDocumentos, listarDocumentos, omitirDocumento } from "./dian.mjs";
 import { deshacerImportacion, guardarPlantilla, importar, listarImportaciones, listarPlantillas } from "./importar.mjs";
-import { balancePrueba, libroAuxiliar, libroDiario } from "./libros.mjs";
+import { balancePrueba, libroAuxiliar, libroDiario, movimientoPorComprobante } from "./libros.mjs";
 
 /** Los archivos grandes solo se aceptan en la ruta de importación y con sesión. */
 export const cuerpoImportacion = [requireAuth, express.json({ limit: "20mb" })];
-export const RUTA_IMPORTAR = "/contabilidad/empresas/:clienteId/importar";
+export const RUTA_IMPORTAR = ["/contabilidad/empresas/:clienteId/importar", "/contabilidad/empresas/:clienteId/dian/cargar"];
 
 const soporte = multer({ storage: multer.memoryStorage(), limits: { fileSize: 15 * 1024 * 1024 } });
 
@@ -33,6 +35,12 @@ empresa.post("/terceros", crearTercero);
 empresa.patch("/terceros/:id", actualizarTercero);
 empresa.get("/comprobantes", listarComprobantes);
 empresa.post("/comprobantes", crearComprobante);
+empresa.post("/comprobantes/contabilizar", contabilizarVarios);
+empresa.get("/dian", listarDocumentos);
+empresa.post("/dian/cargar", cargarReporte);
+empresa.post("/dian/causar", causarDocumentos);
+empresa.post("/dian/documentos/:id/omitir", omitirDocumento);
+empresa.get("/libros/movimiento", movimientoPorComprobante);
 empresa.get("/comprobantes/:id", verComprobante);
 empresa.patch("/comprobantes/:id", actualizarComprobante);
 empresa.post("/comprobantes/:id/accion", accionComprobante);

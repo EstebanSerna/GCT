@@ -116,4 +116,37 @@ export const MIGRACIONES_CONTABILIDAD = [
   // Soportes adjuntos a un comprobante (se guardan en el mismo bucket).
   `ALTER TABLE documentos ADD COLUMN IF NOT EXISTS comprobante_id INTEGER REFERENCES contab_comprobantes(id) ON DELETE CASCADE`,
   `CREATE INDEX IF NOT EXISTS idx_documentos_comprobante ON documentos (comprobante_id)`,
+  // Clase y número de comprobante tal como los usa la firma (ej.: "00004
+  // CAUSACIONES Y COMPRAS", documento 000003457) y base gravable por línea.
+  `ALTER TABLE contab_comprobantes ADD COLUMN IF NOT EXISTS fuente_codigo TEXT`,
+  `ALTER TABLE contab_comprobantes ADD COLUMN IF NOT EXISTS fuente_nombre TEXT`,
+  `ALTER TABLE contab_comprobantes ADD COLUMN IF NOT EXISTS documento TEXT`,
+  `ALTER TABLE contab_movimientos ADD COLUMN IF NOT EXISTS valor_base NUMERIC(18,2)`,
+  // Documentos electrónicos reportados por la DIAN (se cargan desde su Excel).
+  // Se identifican por CUFE/CUDE, así un reporte se puede volver a cargar.
+  `CREATE TABLE IF NOT EXISTS contab_dian_documentos (
+    id SERIAL PRIMARY KEY,
+    cliente_id INTEGER NOT NULL REFERENCES clientes(id) ON DELETE CASCADE,
+    cufe TEXT NOT NULL,
+    tipo TEXT NOT NULL,
+    grupo TEXT NOT NULL,
+    prefijo TEXT,
+    folio TEXT,
+    fecha DATE NOT NULL,
+    tercero_documento TEXT NOT NULL,
+    tercero_nombre TEXT NOT NULL,
+    forma_pago TEXT,
+    medio_pago TEXT,
+    iva NUMERIC(18,2) NOT NULL DEFAULT 0,
+    consumo NUMERIC(18,2) NOT NULL DEFAULT 0,
+    otros NUMERIC(18,2) NOT NULL DEFAULT 0,
+    total NUMERIC(18,2) NOT NULL DEFAULT 0,
+    estado_dian TEXT,
+    omitido BOOLEAN NOT NULL DEFAULT false,
+    comprobante_id INTEGER REFERENCES contab_comprobantes(id) ON DELETE SET NULL,
+    cargado_por INTEGER REFERENCES employees(id) ON DELETE SET NULL,
+    cargado_en TIMESTAMPTZ NOT NULL DEFAULT now(),
+    UNIQUE (cliente_id, cufe)
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_contab_dian_cliente ON contab_dian_documentos (cliente_id, fecha)`,
 ];

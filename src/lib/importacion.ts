@@ -25,7 +25,7 @@ export const TIPOS: Record<TipoImportacion, { titulo: string; ayuda: string }> =
 };
 
 const DOCUMENTO_TERCERO = ["nit tercero", "identificacion tercero", "documento tercero", "id tercero", "nit", "identificacion", "tercero"];
-const NOMBRE_TERCERO = ["nombre tercero", "razon social", "nombre del tercero", "nombre completo"];
+const NOMBRE_TERCERO = ["nombre tercero", "nombre nit", "razon social", "nombre del tercero", "nombre completo"];
 const CUENTA = ["codigo cuenta", "codigo cuenta contable", "cuenta contable", "codigo contable", "cuenta", "codigo"];
 
 const CAMPOS: Record<TipoImportacion, Campo[]> = {
@@ -53,6 +53,7 @@ const CAMPOS: Record<TipoImportacion, Campo[]> = {
     { id: "credito", etiqueta: "Saldo crédito", sinonimos: ["saldo final credito", "nuevo saldo credito", "saldo credito", "credito"] },
     { id: "saldo", etiqueta: "Saldo final", sinonimos: ["saldo final", "nuevo saldo", "saldo actual", "saldo"] },
     { id: "documentoRef", etiqueta: "Factura o documento", sinonimos: ["factura", "documento referencia", "documento cruce", "numero factura"] },
+    { id: "nombreCuenta", etiqueta: "Nombre de la cuenta", sinonimos: ["nombre cuenta", "nombre", "descripcion"] },
   ],
   movimientos: [
     { id: "fecha", etiqueta: "Fecha", obligatorio: true, sinonimos: ["fecha", "fecha comprobante", "fecha elaboracion", "fecha movimiento"] },
@@ -64,17 +65,88 @@ const CAMPOS: Record<TipoImportacion, Campo[]> = {
     { id: "descripcion", etiqueta: "Descripción", sinonimos: ["descripcion", "detalle", "concepto", "observaciones"] },
     { id: "debito", etiqueta: "Débito", obligatorio: true, sinonimos: ["debito", "debitos", "valor debito", "debe"] },
     { id: "credito", etiqueta: "Crédito", obligatorio: true, sinonimos: ["credito", "creditos", "valor credito", "haber"] },
-    { id: "documentoRef", etiqueta: "Factura o documento", sinonimos: ["factura", "documento referencia", "documento cruce", "numero factura"] },
+    { id: "documentoRef", etiqueta: "Factura o documento", sinonimos: ["factura", "docto referencia", "documento referencia", "documento cruce", "numero factura"] },
+    { id: "tipoNombre", etiqueta: "Nombre del comprobante", sinonimos: ["nombre comprobante"] },
+    { id: "naturaleza", etiqueta: "Débito o crédito (Db/Cr)", sinonimos: ["naturaleza", "db cr", "id"] },
+    { id: "valor", etiqueta: "Valor", sinonimos: ["valor", "valor movimiento"] },
+    { id: "valorBase", etiqueta: "Base gravable", sinonimos: ["valor base", "base", "base gravable"] },
   ],
 };
 
 /** Campos que aplican según el tipo y, en saldos, según cómo vienen los valores. */
 export function camposDe(tipo: TipoImportacion, opciones: OpcionesImportacion): Campo[] {
+  if (tipo === "movimientos") {
+    const sobran = opciones.unaColumna ? ["debito", "credito"] : ["naturaleza", "valor"];
+    return CAMPOS.movimientos
+      .filter((c) => !sobran.includes(c.id))
+      .map((c) => (c.id === "naturaleza" || c.id === "valor" ? { ...c, obligatorio: true } : c));
+  }
   if (tipo !== "saldos") return CAMPOS[tipo];
   const porColumnas = (opciones.signo ?? "columnas") === "columnas";
   return CAMPOS.saldos
     .filter((c) => (porColumnas ? c.id !== "saldo" : c.id !== "debito" && c.id !== "credito"))
-    .map((c) => (["debito", "credito", "saldo"].includes(c.id) ? { ...c, obligatorio: true } : c));
+    .filter((c) => c.id !== "nombreCuenta" || opciones.crearCuentas)
+    .map((c) => (["debito", "credito", "saldo", "nombreCuenta"].includes(c.id) ? { ...c, obligatorio: true } : c));
+}
+
+export interface Reconocido {
+  nombre: string;
+  filaEncabezado: number;
+  columnas: Record<string, number>;
+  opciones: OpcionesImportacion;
+}
+
+const MESES: Record<string, number> = { ene: 1, jan: 1, feb: 2, mar: 3, abr: 4, apr: 4, may: 5, jun: 6, jul: 7, ago: 8, aug: 8, sep: 9, oct: 10, nov: 11, dic: 12, dec: 12 };
+
+/** Último día del mes anterior a la fecha del título ("Oct-31-2026" → 2026-09-30). */
+function corteAnterior(filas: Celda[][]): string | undefined {
+  for (const fila of filas.slice(0, 4)) {
+    const m = String(fila[0] ?? "").match(/([A-Za-z]{3})[-/ ]\d{1,2}[-/ ](\d{4})/);
+    const mes = m ? MESES[m[1].toLowerCase()] : undefined;
+    if (m && mes) return new Date(Date.UTC(Number(m[2]), mes - 1, 0)).toISOString().slice(0, 10);
+  }
+  return undefined;
+}
+
+/**
+ * Reportes que ya se conocen: se emparejan solos, sin preguntar columnas.
+ * Devuelve null si el archivo no es uno de ellos o no sirve para ese tipo.
+ */
+export function reconocer(filas: Celda[][], tipo: TipoImportacion): Reconocido | null {
+  for (let i = 0; i < Math.min(filas.length, 10); i++) {
+    const titulos = filas[i].map(normalizar);
+    const tiene = (...nombres: string[]) => nombres.every((n) => titulos.includes(n));
+    const mapa = (pares: Record<string, string>) =>
+      Object.fromEntries(Object.entries(pares).map(([campo, titulo]) => [campo, titulos.indexOf(titulo)]));
+    if (tiene("comprobante", "nombre", "cuenta", "fecha", "documento", "id", "nit", "valor")) {
+      if (tipo !== "movimientos") return null;
+      return {
+        nombre: "Listado de movimiento por comprobante",
+        filaEncabezado: i,
+        columnas: mapa({
+          fecha: "fecha", tipoComprobante: "comprobante", tipoNombre: "nombre", numero: "documento", cuenta: "cuenta",
+          terceroDocumento: "nit", descripcion: "detalle", naturaleza: "id", valor: "valor",
+          ...(titulos.includes("docto referencia") ? { documentoRef: "docto referencia" } : {}),
+          ...(titulos.includes("valor base") ? { valorBase: "valor base" } : {}),
+        }),
+        opciones: { unaColumna: true, decimal: "auto", crearTerceros: false, heredarCuenta: false },
+      };
+    }
+    if (tiene("cuenta", "nombre", "nit", "nombre nit", "saldo anterior", "nuevo saldo")) {
+      const base = { filaEncabezado: i, nombre: "Balance de prueba por NIT" };
+      if (tipo === "saldos") {
+        return {
+          ...base,
+          columnas: mapa({ cuenta: "cuenta", nombreCuenta: "nombre", terceroDocumento: "nit", terceroNombre: "nombre nit", saldo: "saldo anterior" }),
+          opciones: { signo: "signo", decimal: "auto", crearCuentas: true, crearTerceros: true, heredarCuenta: false, fechaCorte: corteAnterior(filas) },
+        };
+      }
+      if (tipo === "cuentas") return { ...base, columnas: mapa({ codigo: "cuenta", nombre: "nombre" }), opciones: {} };
+      if (tipo === "terceros") return { ...base, columnas: mapa({ documento: "nit", nombre: "nombre nit" }), opciones: {} };
+      return null;
+    }
+  }
+  return null;
 }
 
 export function normalizar(texto: Celda): string {
@@ -217,7 +289,8 @@ export async function leerArchivo(archivo: File): Promise<Hoja[]> {
     nombre: h.sheet,
     filas: h.data.map((fila) =>
       fila.map((v): Celda => {
-        if (v === null || v === undefined) return "";
+        // Las celdas con error de fórmula (#N/A…) se tratan como vacías.
+        if (v === null || v === undefined || (typeof v === "string" && /^#(N\/A|REF!|VALUE!|DIV\/0!|NAME\?)$/.test(v))) return "";
         if (v instanceof Date) return v.toISOString().slice(0, 10);
         if (typeof v === "number") return v;
         return String(v);

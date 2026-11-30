@@ -5,6 +5,7 @@ import { ChevronLeft } from "lucide-react";
 import { useApp } from "../../context/AppContext";
 import { contabilidad, type Cuenta, type Empresa as DatosEmpresa, type Tercero, mensajeDe } from "../../lib/contabilidad";
 import Comprobantes from "./Comprobantes";
+import Dian from "./Dian";
 import Cuentas from "./Cuentas";
 import Terceros from "./Terceros";
 import Libros from "./Libros";
@@ -13,6 +14,7 @@ import { Aviso, Cargando } from "./ui";
 
 const SECCIONES = [
   { id: "comprobantes", titulo: "Comprobantes" },
+  { id: "dian", titulo: "DIAN" },
   { id: "libros", titulo: "Libros" },
   { id: "cuentas", titulo: "Plan de cuentas" },
   { id: "terceros", titulo: "Terceros" },
@@ -96,13 +98,15 @@ function Contenido({ clienteId, seccion }: { clienteId: string; seccion: string 
           </nav>
           <div className="mt-6">
             {seccion === "libros" ? (
-              <Libros {...datos} nombreEmpresa={empresa.nombre} />
+              <Libros {...datos} nombreEmpresa={empresa.nombre} nitEmpresa={empresa.nit} />
             ) : seccion === "cuentas" ? (
               <Cuentas {...datos} />
             ) : seccion === "terceros" ? (
               <Terceros {...datos} />
             ) : seccion === "importar" ? (
               <Importar {...datos} />
+            ) : seccion === "dian" ? (
+              <Dian {...datos} />
             ) : (
               <Comprobantes {...datos} />
             )}

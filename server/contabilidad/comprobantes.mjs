@@ -42,6 +42,9 @@ function publicComprobante(r) {
     fecha: r.fecha_txt,
     descripcion: r.descripcion,
     referencia: r.referencia ?? "",
+    fuenteCodigo: r.fuente_codigo ?? "",
+    fuenteNombre: r.fuente_nombre ?? "",
+    documento: r.documento ?? "",
     estado: r.estado,
     reversaDe: r.reversa_de !== null ? String(r.reversa_de) : null,
     reversadoPor: r.reversado_por !== null ? String(r.reversado_por) : null,
@@ -107,6 +110,7 @@ async function detalle(db, clienteId, id) {
       descripcion: m.descripcion ?? "",
       documentoRef: m.documento_ref ?? "",
       centroCosto: m.centro_costo ?? "",
+      valorBase: aCentavos(m.valor_base) / 100,
       debito: aCentavos(m.debito) / 100,
       credito: aCentavos(m.credito) / 100,
     })),
@@ -150,6 +154,8 @@ async function leerEntrada(db, clienteId, body) {
       if (!Number.isFinite(v) || v < 0 || v > MAX_CENTAVOS) throw new ErrorContable(400, `Línea ${i + 1}: valor inválido.`);
     }
     if (debito > 0 && credito > 0) throw new ErrorContable(400, `Línea ${i + 1}: usa débito o crédito, no ambos.`);
+    const valorBase = aCentavos(l.valorBase || 0);
+    if (!Number.isFinite(valorBase) || valorBase < 0 || valorBase > MAX_CENTAVOS) throw new ErrorContable(400, `Línea ${i + 1}: base inválida.`);
     return {
       cuentaId,
       terceroId,
@@ -158,18 +164,22 @@ async function leerEntrada(db, clienteId, body) {
       descripcion: texto(l.descripcion).slice(0, 300) || null,
       documentoRef: texto(l.documentoRef).slice(0, 60) || null,
       centroCosto: texto(l.centroCosto).slice(0, 60) || null,
+      valorBase,
     };
   });
   return { tipo, fecha, descripcion, lineas: limpias, cuentas };
 }
 
-async function guardarLineas(db, comprobanteId, lineas) {
+export async function guardarLineas(db, comprobanteId, lineas) {
   await db.query("DELETE FROM contab_movimientos WHERE comprobante_id = $1", [comprobanteId]);
   for (const [i, l] of lineas.entries()) {
     await db.query(
-      `INSERT INTO contab_movimientos (comprobante_id, linea, cuenta_id, tercero_id, descripcion, documento_ref, centro_costo, debito, credito)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
-      [comprobanteId, i + 1, l.cuentaId, l.terceroId, l.descripcion, l.documentoRef, l.centroCosto, aDecimal(l.debito), aDecimal(l.credito)]
+      `INSERT INTO contab_movimientos (comprobante_id, linea, cuenta_id, tercero_id, descripcion, documento_ref, centro_costo, debito, credito, valor_base)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+      [
+        comprobanteId, i + 1, l.cuentaId, l.terceroId, l.descripcion, l.documentoRef, l.centroCosto,
+        aDecimal(l.debito), aDecimal(l.credito), l.valorBase ? aDecimal(l.valorBase) : null,
+      ]
     );
   }
 }
@@ -226,6 +236,7 @@ async function lineasGuardadas(tx, id) {
     descripcion: m.descripcion,
     documentoRef: m.documento_ref,
     centroCosto: m.centro_costo,
+    valorBase: aCentavos(m.valor_base),
     debito: aCentavos(m.debito),
     credito: aCentavos(m.credito),
   }));
@@ -251,9 +262,13 @@ async function reversar(tx, req, original) {
   const numero = await siguienteNumero(tx, req.empresa.id, original.tipo);
   const { rows } = await tx.query(
     `INSERT INTO contab_comprobantes
-       (cliente_id, tipo, numero, fecha, descripcion, estado, reversa_de, creado_por, contabilizado_por, contabilizado_en)
-     VALUES ($1,$2,$3,$4,$5,'contabilizado',$6,$7,$7,now()) RETURNING id`,
-    [req.empresa.id, original.tipo, numero, fecha, `Reversión de ${nombre}: ${motivo}`.slice(0, 300), original.id, req.employee.id]
+       (cliente_id, tipo, numero, fecha, descripcion, estado, reversa_de, creado_por, contabilizado_por, contabilizado_en,
+        fuente_codigo, fuente_nombre, documento)
+     VALUES ($1,$2,$3,$4,$5,'contabilizado',$6,$7,$7,now(),$8,$9,$10) RETURNING id`,
+    [
+      req.empresa.id, original.tipo, numero, fecha, `Reversión de ${nombre}: ${motivo}`.slice(0, 300), original.id, req.employee.id,
+      original.fuente_codigo, original.fuente_nombre, original.documento,
+    ]
   );
   const nuevoId = rows[0].id;
   await guardarLineas(
@@ -265,6 +280,48 @@ async function reversar(tx, req, original) {
   await registrarEvento(tx, req.empresa.id, original.id, req.employee.id, "reversado", `Con ${original.tipo}-${numero}: ${motivo}`);
   await registrarEvento(tx, req.empresa.id, nuevoId, req.employee.id, "creado", `Reversión de ${nombre}`);
   return nuevoId;
+}
+
+async function contabilizar(tx, req, actual) {
+  await exigirCuadrado(tx, req.empresa.id, actual.id);
+  const { rows: saldos } = await tx.query(
+    `SELECT to_char(fecha, 'YYYY-MM-DD') AS fecha FROM contab_comprobantes
+     WHERE cliente_id = $1 AND tipo = 'SI' AND estado = 'contabilizado' LIMIT 1`,
+    [req.empresa.id]
+  );
+  if (saldos[0] && actual.fecha_txt <= saldos[0].fecha) {
+    throw new ErrorContable(409, `Hay saldos iniciales al ${saldos[0].fecha}: un comprobante con esa fecha o anterior quedaría contado dos veces.`);
+  }
+  const numero = await siguienteNumero(tx, req.empresa.id, actual.tipo);
+  await tx.query(
+    `UPDATE contab_comprobantes SET estado = 'contabilizado', numero = $2, contabilizado_por = $3,
+       contabilizado_en = now(), actualizado_en = now() WHERE id = $1`,
+    [actual.id, numero, req.employee.id]
+  );
+  await registrarEvento(tx, req.empresa.id, actual.id, req.employee.id, "contabilizado", `${actual.tipo}-${numero}`);
+}
+
+/** POST .../comprobantes/contabilizar — varios a la vez; cada uno se valida por separado. */
+export async function contabilizarVarios(req, res) {
+  exigirAprobador(req);
+  const ids = req.body?.ids;
+  if (!Array.isArray(ids) || !ids.length || ids.length > 500) throw new ErrorContable(400, "Elige los comprobantes.");
+  let contabilizados = 0;
+  const rechazados = [];
+  for (const id of ids.map(Number)) {
+    try {
+      await conTransaccion(async (tx) => {
+        const actual = await bloquear(tx, req.empresa.id, id || 0);
+        if (actual.estado !== "por_revisar") throw new ErrorContable(409, "Ya no está por revisar.");
+        await contabilizar(tx, req, actual);
+      });
+      contabilizados++;
+    } catch (err) {
+      if (!(err instanceof ErrorContable)) throw err;
+      rechazados.push({ id: String(id), motivo: err.message });
+    }
+  }
+  res.json({ contabilizados, rechazados });
 }
 
 /** POST .../comprobantes/:id/accion — enviar | devolver | contabilizar | descartar | reversar */
@@ -299,22 +356,7 @@ export async function accionComprobante(req, res) {
     if (accion === "contabilizar") {
       exigirAprobador(req);
       exigirEstado("borrador", "por_revisar");
-      await exigirCuadrado(tx, req.empresa.id, id);
-      const { rows: saldos } = await tx.query(
-        `SELECT to_char(fecha, 'YYYY-MM-DD') AS fecha FROM contab_comprobantes
-         WHERE cliente_id = $1 AND tipo = 'SI' AND estado = 'contabilizado' LIMIT 1`,
-        [req.empresa.id]
-      );
-      if (saldos[0] && actual.fecha_txt <= saldos[0].fecha) {
-        throw new ErrorContable(409, `Hay saldos iniciales al ${saldos[0].fecha}: un comprobante con esa fecha o anterior quedaría contado dos veces.`);
-      }
-      const numero = await siguienteNumero(tx, req.empresa.id, actual.tipo);
-      await tx.query(
-        `UPDATE contab_comprobantes SET estado = 'contabilizado', numero = $2, contabilizado_por = $3,
-           contabilizado_en = now(), actualizado_en = now() WHERE id = $1`,
-        [id, numero, req.employee.id]
-      );
-      await registrarEvento(tx, req.empresa.id, id, req.employee.id, "contabilizado", `${actual.tipo}-${numero}`);
+      await contabilizar(tx, req, actual);
       return id;
     }
     if (accion === "descartar") {

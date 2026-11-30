@@ -82,6 +82,9 @@ async function insertarCuentas(tx, req, importacionId, cuentas) {
 }
 
 async function insertarComprobantes(tx, req, importacionId, comprobantes, idsTerceros) {
+  const idsCuentas = new Map(
+    (await tx.query("SELECT id, codigo FROM contab_cuentas WHERE cliente_id = $1", [req.empresa.id])).rows.map((c) => [c.codigo, c.id])
+  );
   const lineas = [];
   const porTipo = new Map();
   for (const k of [...comprobantes].sort((a, b) => a.fecha.localeCompare(b.fecha))) {
@@ -93,9 +96,13 @@ async function insertarComprobantes(tx, req, importacionId, comprobantes, idsTer
     for (const k of lista) {
       const { rows } = await tx.query(
         `INSERT INTO contab_comprobantes
-           (cliente_id, tipo, numero, fecha, descripcion, referencia, estado, importacion_id, creado_por, contabilizado_por, contabilizado_en)
-         VALUES ($1,$2,$3,$4,$5,$6,'contabilizado',$7,$8,$8,now()) RETURNING id`,
-        [req.empresa.id, tipo, numero++, k.fecha, k.descripcion, k.referencia, importacionId, req.employee.id]
+           (cliente_id, tipo, numero, fecha, descripcion, referencia, estado, importacion_id, creado_por, contabilizado_por, contabilizado_en,
+            fuente_codigo, fuente_nombre, documento)
+         VALUES ($1,$2,$3,$4,$5,$6,'contabilizado',$7,$8,$8,now(),$9,$10,$11) RETURNING id`,
+        [
+          req.empresa.id, tipo, numero++, k.fecha, k.descripcion, k.referencia, importacionId, req.employee.id,
+          k.fuenteCodigo ?? null, k.fuenteNombre ?? null, k.documento ?? null,
+        ]
       );
       k.lineas.forEach((l, i) => lineas.push({ ...l, comprobanteId: rows[0].id, linea: i + 1 }));
     }
@@ -103,17 +110,18 @@ async function insertarComprobantes(tx, req, importacionId, comprobantes, idsTer
   for (let i = 0; i < lineas.length; i += LOTE) {
     const lote = lineas.slice(i, i + LOTE);
     await tx.query(
-      `INSERT INTO contab_movimientos (comprobante_id, linea, cuenta_id, tercero_id, descripcion, documento_ref, debito, credito)
-       SELECT * FROM unnest($1::int[], $2::int[], $3::int[], $4::int[], $5::text[], $6::text[], $7::numeric[], $8::numeric[])`,
+      `INSERT INTO contab_movimientos (comprobante_id, linea, cuenta_id, tercero_id, descripcion, documento_ref, debito, credito, valor_base)
+       SELECT * FROM unnest($1::int[], $2::int[], $3::int[], $4::int[], $5::text[], $6::text[], $7::numeric[], $8::numeric[], $9::numeric[])`,
       [
         lote.map((l) => l.comprobanteId),
         lote.map((l) => l.linea),
-        lote.map((l) => l.cuentaId),
+        lote.map((l) => idsCuentas.get(l.codigo)),
         lote.map((l) => (l.terceroDocumento ? idsTerceros.get(l.terceroDocumento) : null)),
         lote.map((l) => l.descripcion),
         lote.map((l) => l.documentoRef),
         lote.map((l) => aDecimal(l.debito)),
         lote.map((l) => aDecimal(l.credito)),
+        lote.map((l) => (l.valorBase ? aDecimal(l.valorBase) : null)),
       ]
     );
   }
@@ -147,6 +155,7 @@ function vistaPrevia(resultado) {
       credito: l.credito / 100,
     }));
   const resumen = { ...resultado.resumen };
+  if (!resumen.cuentasNuevas) delete resumen.cuentasNuevas;
   for (const campo of ["debitos", "creditos"]) if (campo in resumen) resumen[campo] /= 100;
   return {
     errores: resultado.errores,
@@ -189,7 +198,7 @@ export async function importar(req, res) {
       ]
     );
     const importacionId = rows[0].id;
-    if (preparado.cuentas) await insertarCuentas(tx, req, importacionId, preparado.cuentas);
+    if (preparado.cuentas?.length) await insertarCuentas(tx, req, importacionId, preparado.cuentas);
     const idsTerceros = new Map(
       (await tx.query("SELECT id, documento FROM contab_terceros WHERE cliente_id = $1", [req.empresa.id])).rows.map((t) => [t.documento, t.id])
     );

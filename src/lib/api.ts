@@ -65,7 +65,18 @@ export interface ApiObligacion {
 export type EstadoTarea = "pendiente" | "en_progreso" | "completada" | "cancelada";
 export type PrioridadTarea = "baja" | "normal" | "alta" | "urgente";
 
+export interface ApiArchivoTarea {
+  id: string;
+  nombreArchivo: string;
+  tamanoBytes: number | null;
+  subidoPorNombre: string | null;
+  subidoEn: string;
+  /** Quien lo subió o quien gestiona la tarea puede quitarlo. */
+  puedeQuitar: boolean;
+}
+
 export interface ApiTarea {
+  archivos: ApiArchivoTarea[];
   id: string;
   clienteId: string;
   clienteNombre: string;
@@ -306,6 +317,20 @@ export const api = {
 
   historialTarea(id: string) {
     return request<{ eventos: ApiTareaEvento[] }>(`/api/tareas/${id}/historial`);
+  },
+
+  adjuntarATarea(tareaId: string, archivo: File) {
+    const formData = new FormData();
+    formData.append("archivo", archivo);
+    return requestFormData<{ tarea: ApiTarea }>(`/api/tareas/${tareaId}/archivos`, formData);
+  },
+
+  urlArchivoTarea(tareaId: string, archivoId: string) {
+    return request<{ url: string }>(`/api/tareas/${tareaId}/archivos/${archivoId}`);
+  },
+
+  quitarArchivoTarea(tareaId: string, archivoId: string) {
+    return request<{ tarea: ApiTarea }>(`/api/tareas/${tareaId}/archivos/${archivoId}/quitar`, { method: "POST" });
   },
 
   /** URL firmada temporal (5 min) para descargar un documento ya subido. */

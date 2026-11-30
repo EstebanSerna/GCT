@@ -182,6 +182,9 @@ const MIGRATIONS = [
     creado_en TIMESTAMPTZ NOT NULL DEFAULT now()
   )`,
   `CREATE INDEX IF NOT EXISTS idx_tarea_eventos_tarea ON tarea_eventos (tarea_id, creado_en)`,
+  // Archivos adjuntos a una tarea (instrucciones y entregables).
+  `ALTER TABLE documentos ADD COLUMN IF NOT EXISTS tarea_id INTEGER REFERENCES tareas(id) ON DELETE CASCADE`,
+  `CREATE INDEX IF NOT EXISTS idx_documentos_tarea ON documentos (tarea_id)`,
   ...MIGRACIONES_CONTABILIDAD,
 ];
 

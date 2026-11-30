@@ -36,7 +36,8 @@ export async function urlDescarga(key, nombreArchivo) {
     new GetObjectCommand({
       Bucket: bucketName(),
       Key: key,
-      ResponseContentDisposition: `attachment; filename="${nombreArchivo.replace(/"/g, "")}"`,
+      // Nombre simple para navegadores antiguos y el real (con tildes) aparte.
+      ResponseContentDisposition: `attachment; filename="${nombreArchivo.replace(/[^\x20-\x7E]|["\\]/g, "_")}"; filename*=UTF-8''${encodeURIComponent(nombreArchivo)}`,
     }),
     { expiresIn: 300 } // 5 minutos — de sobra para que el navegador dispare la descarga
   );

@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { Paperclip, Loader2 } from "lucide-react";
 import { useApp } from "../context/AppContext";
 import { CompletarTareaModal } from "../components/CompletarTareaModal";
+import { ArchivosTarea } from "../components/ArchivosTarea";
 import { MensajeDelDia } from "../components/MensajeDelDia";
 import { MENSAJES_CONTADOR, MENSAJES_AUXILIAR, mensajeDelDia } from "../data/mensajes";
 import type { Cliente } from "../data/seed";
@@ -192,6 +193,9 @@ export default function ContadorDashboard() {
                       {t.creadoPorNombre && <span className="text-ash"> · Asignada por {t.creadoPorNombre}</span>}
                       {t.estado === "en_progreso" && <span className="text-ash"> · {ESTADO_TAREA_LABEL.en_progreso}</span>}
                     </p>
+                    <div className="mt-2">
+                      <ArchivosTarea tarea={t} />
+                    </div>
                   </div>
                   <div className="flex shrink-0 items-center gap-2">
                     {t.estado === "pendiente" && (
@@ -265,6 +269,11 @@ export default function ContadorDashboard() {
                   Completada {t.completadaEn ? formatoFechaCorta(t.completadaEn.slice(0, 10)) : ""}
                   {t.notaCierre && <span> · {t.notaCierre}</span>}
                 </p>
+                {t.archivos.length > 0 && (
+                  <div className="mt-2">
+                    <ArchivosTarea tarea={t} />
+                  </div>
+                )}
               </div>
             ))}
           </div>

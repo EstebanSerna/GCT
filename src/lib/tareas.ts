@@ -15,6 +15,14 @@ export const PRIORIDAD_INFO: Record<PrioridadTarea, { label: string; chip: strin
 };
 
 /** Fecha de hoy como yyyy-mm-dd en hora local (no UTC), para compararla con las fechas límite. */
+export const ARCHIVOS_ACEPTADOS = ".pdf,.jpg,.jpeg,.png,.webp,.xlsx,.xls,.csv,.txt,.xml,.doc,.docx,.ppt,.pptx,.zip";
+export const MAX_BYTES_ARCHIVO = 15 * 1024 * 1024;
+
+export function tamanoLegible(bytes: number | null): string {
+  if (!bytes) return "";
+  return bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
 export function hoyISO(): string {
   const d = new Date();
   const mes = String(d.getMonth() + 1).padStart(2, "0");

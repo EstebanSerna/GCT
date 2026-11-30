@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useState } from "react";
 import type { FormEvent } from "react";
 import { Link } from "react-router-dom";
-import { ChevronDown, ChevronUp, Loader2, Plus, Search } from "lucide-react";
+import { ChevronDown, ChevronUp, Loader2, Paperclip, Plus, Search, X } from "lucide-react";
 import { useApp } from "../context/AppContext";
 import { api, ApiError, type ApiEmpleado, type ApiTarea, type ApiTareaEvento, type CambiosTarea, type EstadoTarea, type PrioridadTarea } from "../lib/api";
 import { formatoNombre } from "../lib/texto";
 import { diasEntreFechas, etiquetaTiempo, formatoFechaCorta } from "../lib/obligaciones";
-import { ESTADO_TAREA_LABEL, PRIORIDAD_INFO, estaAbierta, estaVencida, hoyISO } from "../lib/tareas";
+import { ARCHIVOS_ACEPTADOS, ESTADO_TAREA_LABEL, MAX_BYTES_ARCHIVO, PRIORIDAD_INFO, estaAbierta, estaVencida, hoyISO, tamanoLegible } from "../lib/tareas";
+import { ArchivosTarea } from "../components/ArchivosTarea";
 
 interface Asignable {
   id: number;
@@ -33,6 +34,8 @@ const ETIQUETA_EVENTO: Record<string, string> = {
   fecha: "Fecha límite",
   editada: "Editada",
   nota: "Nota",
+  archivo: "Archivo adjunto",
+  archivo_quitado: "Archivo quitado",
 };
 
 const campo =
@@ -43,7 +46,8 @@ function fechaHora(iso: string) {
 }
 
 export default function Tareas() {
-  const { usuarioActual, clientes, tareas, crearTarea, actualizarTarea } = useApp();
+  const { usuarioActual, clientes, tareas, crearTarea, actualizarTarea, adjuntarATarea } = useApp();
+  const [archivos, setArchivos] = useState<File[]>([]);
   const [equipo, setEquipo] = useState<ApiEmpleado[] | null>(null);
   const [errorEquipo, setErrorEquipo] = useState<string | null>(null);
 
@@ -139,10 +143,24 @@ export default function Tareas() {
       prioridad,
       fechaLimite: fechaLimite || undefined,
     });
+    if (!resultado.ok || !resultado.tareaId) {
+      setCreando(false);
+      return setErrorForm(resultado.error ?? "No se pudo crear la tarea.");
+    }
+    // Los archivos se suben uno a uno cuando la tarea ya existe.
+    const fallidos: string[] = [];
+    for (const archivo of archivos) {
+      const subida = await adjuntarATarea(resultado.tareaId, archivo);
+      if (!subida.ok) fallidos.push(`${archivo.name} (${subida.error})`);
+    }
     setCreando(false);
-    if (!resultado.ok) return setErrorForm(resultado.error ?? "No se pudo crear la tarea.");
     const nombre = asignables.find((a) => String(a.id) === asignadoA)?.nombre ?? "la persona elegida";
-    setAviso(`Tarea asignada a ${nombre}.`);
+    const adjuntos = archivos.length - fallidos.length;
+    setAviso(`Tarea asignada a ${nombre}${adjuntos ? ` con ${adjuntos} archivo${adjuntos === 1 ? "" : "s"}` : ""}.`);
+    if (fallidos.length) {
+      setErrorForm(`La tarea quedó creada, pero no se pudo adjuntar: ${fallidos.join("; ")}. Puedes intentarlo desde el detalle de la tarea.`);
+    }
+    setArchivos([]);
     setTitulo("");
     setDescripcion("");
     setFechaLimite("");
@@ -257,6 +275,36 @@ export default function Tareas() {
               <span className="font-medium text-ink">Fecha límite (opcional)</span>
               <input type="date" value={fechaLimite} onChange={(e) => setFechaLimite(e.target.value)} className={campo} />
             </label>
+
+            <div className="flex flex-col items-start gap-1.5 text-sm sm:col-span-2">
+              <span className="font-medium text-ink">Archivos (opcional)</span>
+              <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-ash-light/50 bg-white px-3 py-2 text-sm text-ink hover:border-magenta">
+                <Paperclip size={14} /> Adjuntar archivos
+                <input
+                  type="file"
+                  multiple
+                  accept={ARCHIVOS_ACEPTADOS}
+                  className="sr-only"
+                  onChange={(e) => {
+                    const nuevos = Array.from(e.target.files ?? []);
+                    e.target.value = "";
+                    const grandes = nuevos.filter((f) => f.size > MAX_BYTES_ARCHIVO);
+                    setErrorForm(grandes.length ? `Cada archivo puede pesar hasta 15 MB: ${grandes.map((f) => f.name).join(", ")}.` : null);
+                    setArchivos((actuales) => [...actuales, ...nuevos.filter((f) => f.size <= MAX_BYTES_ARCHIVO)]);
+                  }}
+                />
+              </label>
+              {archivos.map((f, i) => (
+                <span key={`${f.name}-${i}`} className="flex max-w-full items-center gap-1.5 rounded-md bg-ink/5 px-2 py-1 text-xs text-ink/80">
+                  <span className="truncate">{f.name}</span>
+                  <span className="shrink-0 text-ink/40">{tamanoLegible(f.size)}</span>
+                  <button type="button" aria-label={`Quitar ${f.name}`} onClick={() => setArchivos((a) => a.filter((_, j) => j !== i))}>
+                    <X size={12} />
+                  </button>
+                </span>
+              ))}
+              <span className="text-xs text-ash">PDF, imágenes, Excel, Word, PowerPoint, CSV, XML o ZIP, hasta 15 MB cada uno.</span>
+            </div>
 
             {errorForm && <p className="text-sm text-folio-red sm:col-span-2">{errorForm}</p>}
             {aviso && <p className="text-sm text-folio-green sm:col-span-2">{aviso}</p>}
@@ -456,6 +504,12 @@ function TareaFila({
                 : "Sin fecha límite"}
             </span>
             {tarea.estado === "completada" && tarea.completadaEn && <span> · hecha el {formatoFechaCorta(tarea.completadaEn.slice(0, 10))}</span>}
+            {tarea.archivos.length > 0 && (
+              <span>
+                {" · "}
+                <Paperclip size={11} className="inline" aria-label="Archivos" /> {tarea.archivos.length}
+              </span>
+            )}
           </p>
         </div>
 
@@ -564,6 +618,7 @@ function TareaFila({
                 <p className="whitespace-pre-line text-sm text-ink/80">{tarea.descripcion || "Esta tarea no tiene detalle adicional."}</p>
               </>
             )}
+            <ArchivosTarea tarea={tarea} />
             {tarea.notaCierre && (
               <p className="rounded-lg border border-folio-green/20 bg-folio-green/5 px-3 py-2 text-xs text-ink/80">
                 <span className="font-medium">Nota de cierre:</span> {tarea.notaCierre}

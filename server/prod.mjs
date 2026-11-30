@@ -29,7 +29,15 @@ import {
   subirSoporteHandler,
   descargarDocumentoHandler,
 } from "./clientes.mjs";
-import { listarHandler as listarTareasHandler, crearHandler as crearTareaHandler, actualizarHandler as actualizarTareaHandler, historialHandler as historialTareaHandler } from "./tareas.mjs";
+import {
+  listarHandler as listarTareasHandler,
+  crearHandler as crearTareaHandler,
+  actualizarHandler as actualizarTareaHandler,
+  historialHandler as historialTareaHandler,
+  subirArchivoHandler as subirArchivoTareaHandler,
+  descargarArchivoHandler as descargarArchivoTareaHandler,
+  quitarArchivoHandler as quitarArchivoTareaHandler,
+} from "./tareas.mjs";
 import { contabilidad, cuerpoImportacion, errorContabilidad, RUTA_IMPORTAR } from "./contabilidad/rutas.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -126,7 +134,12 @@ api.patch("/obligaciones/:id", requireAuth, actualizarObligacionHandler);
 // Soportes: multer procesa el multipart ANTES de llegar al handler —
 // convive bien con el express.json() de arriba porque ese solo actúa
 // cuando el Content-Type es application/json.
-const subidaSoporte = multer({ storage: multer.memoryStorage(), limits: { fileSize: 15 * 1024 * 1024 } });
+const subidaSoporte = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 15 * 1024 * 1024 },
+  // Para que los nombres con tildes y eñes lleguen bien escritos.
+  defParamCharset: "utf8",
+});
 api.post("/obligaciones/:id/soporte", requireAuth, subidaSoporte.single("archivo"), subirSoporteHandler);
 api.get("/documentos/:id/descargar", requireAuth, descargarDocumentoHandler);
 
@@ -137,6 +150,9 @@ api.get("/tareas", requireAuth, listarTareasHandler);
 api.post("/tareas", requireLiderEquipoOAbove, crearTareaHandler);
 api.patch("/tareas/:id", requireAuth, actualizarTareaHandler);
 api.get("/tareas/:id/historial", requireAuth, historialTareaHandler);
+api.post("/tareas/:id/archivos", requireAuth, subidaSoporte.single("archivo"), subirArchivoTareaHandler);
+api.get("/tareas/:id/archivos/:archivoId", requireAuth, descargarArchivoTareaHandler);
+api.post("/tareas/:id/archivos/:archivoId/quitar", requireAuth, quitarArchivoTareaHandler);
 
 // Contabilidad por cliente (plan de cuentas, comprobantes, libros, importación).
 api.use("/contabilidad", contabilidad);

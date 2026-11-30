@@ -24,7 +24,7 @@ import { balancePrueba, libroAuxiliar, libroDiario, movimientoPorComprobante } f
 export const cuerpoImportacion = [requireAuth, express.json({ limit: "20mb" })];
 export const RUTA_IMPORTAR = ["/contabilidad/empresas/:clienteId/importar", "/contabilidad/empresas/:clienteId/dian/cargar"];
 
-const soporte = multer({ storage: multer.memoryStorage(), limits: { fileSize: 15 * 1024 * 1024 } });
+const soporte = multer({ storage: multer.memoryStorage(), limits: { fileSize: 15 * 1024 * 1024 }, defParamCharset: "utf8" });
 
 const empresa = express.Router({ mergeParams: true });
 empresa.get("/cuentas", listarCuentas);

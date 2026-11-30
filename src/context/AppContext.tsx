@@ -68,7 +68,9 @@ interface AppState {
     archivo: File
   ) => Promise<{ ok: boolean; error?: string }>;
   tareas: ApiTarea[];
-  crearTarea: (input: NuevaTarea) => Promise<{ ok: boolean; error?: string }>;
+  crearTarea: (input: NuevaTarea) => Promise<{ ok: boolean; error?: string; tareaId?: string }>;
+  adjuntarATarea: (tareaId: string, archivo: File) => Promise<{ ok: boolean; error?: string }>;
+  quitarArchivoTarea: (tareaId: string, archivoId: string) => Promise<{ ok: boolean; error?: string }>;
   actualizarTarea: (tareaId: string, cambios: CambiosTarea) => Promise<{ ok: boolean; error?: string }>;
   usuarios: Usuario[];
   impersonando: boolean;
@@ -231,7 +233,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     try {
       const { tarea } = await api.crearTarea(input);
       setTareas((prev) => [tarea, ...prev]);
-      return { ok: true };
+      return { ok: true, tareaId: tarea.id };
     } catch (err) {
       return { ok: false, error: err instanceof Error ? err.message : "No se pudo crear la tarea." };
     }
@@ -246,6 +248,20 @@ export function AppProvider({ children }: { children: ReactNode }) {
       return { ok: false, error: err instanceof Error ? err.message : "No se pudo actualizar la tarea." };
     }
   }
+
+  async function cambiarArchivos(tareaId: string, accion: () => Promise<{ tarea: ApiTarea }>, fallo: string) {
+    try {
+      const { tarea } = await accion();
+      setTareas((prev) => prev.map((t) => (t.id === tareaId ? tarea : t)));
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : fallo };
+    }
+  }
+  const adjuntarATarea = (tareaId: string, archivo: File) =>
+    cambiarArchivos(tareaId, () => api.adjuntarATarea(tareaId, archivo), "No se pudo adjuntar el archivo.");
+  const quitarArchivoTarea = (tareaId: string, archivoId: string) =>
+    cambiarArchivos(tareaId, () => api.quitarArchivoTarea(tareaId, archivoId), "No se pudo quitar el archivo.");
 
   return (
     <AppContext.Provider
@@ -263,6 +279,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
         tareas,
         crearTarea,
         actualizarTarea,
+        adjuntarATarea,
+        quitarArchivoTarea,
         usuarios,
         impersonando,
         iniciarImpersonacion,

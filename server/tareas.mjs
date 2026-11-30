@@ -1,9 +1,13 @@
 import { getPool } from "./db.mjs";
+import { borrarArchivo, subirArchivo, urlDescarga } from "./storage.mjs";
 
 const ESTADOS = ["pendiente", "en_progreso", "completada", "cancelada"];
 // Quien solo es la persona asignada puede avanzar su tarea, pero no cancelarla.
 const ESTADOS_ASIGNADO = ["pendiente", "en_progreso", "completada"];
 const PRIORIDADES = ["baja", "normal", "alta", "urgente"];
+const MAX_ARCHIVOS = 20;
+// Lo que la oficina intercambia. Sin programas ni páginas web.
+const EXTENSIONES = new Set(["pdf", "jpg", "jpeg", "png", "webp", "xlsx", "xls", "csv", "txt", "xml", "doc", "docx", "ppt", "pptx", "zip"]);
 const ESTADO_LABEL = { pendiente: "Pendiente", en_progreso: "En progreso", completada: "Completada", cancelada: "Cancelada" };
 const PRIORIDAD_LABEL = { baja: "Baja", normal: "Normal", alta: "Alta", urgente: "Urgente" };
 
@@ -33,8 +37,17 @@ function puedeVer(employee, row) {
   return puedeGestionar(employee, row) || row.asignado_a === employee.id;
 }
 
-function publicTarea(row, employee) {
+function publicTarea(row, employee, archivos = []) {
+  const gestiona = puedeGestionar(employee, row);
   return {
+    archivos: archivos.map((a) => ({
+      id: String(a.id),
+      nombreArchivo: a.nombre_archivo,
+      tamanoBytes: a.tamano_bytes,
+      subidoPorNombre: a.subido_por_nombre ?? null,
+      subidoEn: a.subido_en.toISOString(),
+      puedeQuitar: gestiona || a.subido_por === employee.id,
+    })),
     id: String(row.id),
     clienteId: String(row.cliente_id),
     clienteNombre: row.cliente_nombre,
@@ -51,8 +64,30 @@ function publicTarea(row, employee) {
     completadaEn: row.completada_en ? row.completada_en.toISOString() : null,
     creadaEn: row.created_at.toISOString(),
     actualizadaEn: row.updated_at.toISOString(),
-    puedeGestionar: puedeGestionar(employee, row),
+    puedeGestionar: gestiona,
   };
+}
+
+/** Archivos de varias tareas, agrupados por tarea. */
+async function archivosDe(db, ids) {
+  const grupos = new Map();
+  if (!ids.length) return grupos;
+  const { rows } = await db.query(
+    `SELECT d.id, d.tarea_id, d.nombre_archivo, d.tamano_bytes, d.subido_por, d.subido_en, e.nombre AS subido_por_nombre
+     FROM documentos d LEFT JOIN employees e ON e.id = d.subido_por
+     WHERE d.tarea_id = ANY($1::int[]) ORDER BY d.subido_en, d.id`,
+    [ids]
+  );
+  for (const r of rows) {
+    if (!grupos.has(r.tarea_id)) grupos.set(r.tarea_id, []);
+    grupos.get(r.tarea_id).push(r);
+  }
+  return grupos;
+}
+
+async function tareaCompleta(db, id, employee) {
+  const archivos = await archivosDe(db, [id]);
+  return publicTarea(await tareaPorId(db, id), employee, archivos.get(id));
 }
 
 function fechaValida(texto) {
@@ -108,7 +143,8 @@ export async function listarHandler(req, res) {
      LIMIT 2000`,
     params
   );
-  res.json({ tareas: rows.map((r) => publicTarea(r, req.employee)) });
+  const archivos = await archivosDe(db, rows.map((r) => r.id));
+  res.json({ tareas: rows.map((r) => publicTarea(r, req.employee, archivos.get(r.id))) });
 }
 
 /** POST /api/tareas — gerente/super admin/líder de equipo. */
@@ -160,7 +196,7 @@ export async function crearHandler(req, res) {
   );
   await registrarEvento(db, rows[0].id, req.employee.id, "creada", `Asignada a ${destino.nombre} · prioridad ${PRIORIDAD_LABEL[prioridadFinal].toLowerCase()}`);
 
-  res.status(201).json({ tarea: publicTarea(await tareaPorId(db, rows[0].id), req.employee) });
+  res.status(201).json({ tarea: await tareaCompleta(db, rows[0].id, req.employee) });
 }
 
 /** PATCH /api/tareas/:id — quien gestiona la tarea puede cambiar todo; la
@@ -281,7 +317,95 @@ export async function actualizarHandler(req, res) {
     for (const [accion, detalle] of eventos) await registrarEvento(db, id, req.employee.id, accion, detalle);
   }
 
-  res.json({ tarea: publicTarea(await tareaPorId(db, id), req.employee) });
+  res.json({ tarea: await tareaCompleta(db, id, req.employee) });
+}
+
+/** La tarea pedida, solo si esta cuenta puede verla. */
+async function tareaVisible(req, res, db) {
+  const id = Number(req.params.id);
+  const tarea = Number.isInteger(id) ? await tareaPorId(db, id) : null;
+  if (!tarea || !puedeVer(req.employee, tarea)) {
+    res.status(404).json({ error: "Tarea no encontrada." });
+    return null;
+  }
+  return tarea;
+}
+
+async function archivoDeTarea(db, tareaId, archivoId) {
+  const { rows } = await db.query("SELECT * FROM documentos WHERE id = $1 AND tarea_id = $2", [Number(archivoId) || 0, tareaId]);
+  return rows[0] ?? null;
+}
+
+/** POST /api/tareas/:id/archivos — adjunta quien asigna o quien ejecuta la tarea. */
+export async function subirArchivoHandler(req, res) {
+  const db = getPool();
+  const tarea = await tareaVisible(req, res, db);
+  if (!tarea) return;
+  if (tarea.estado === "cancelada") {
+    res.status(409).json({ error: "La tarea está cancelada: no se le pueden adjuntar archivos." });
+    return;
+  }
+  const archivo = req.file;
+  if (!archivo) {
+    res.status(400).json({ error: "Falta el archivo." });
+    return;
+  }
+  const nombre = archivo.originalname.slice(-180);
+  const extension = nombre.includes(".") ? nombre.split(".").pop().toLowerCase() : "";
+  if (!EXTENSIONES.has(extension)) {
+    res.status(400).json({ error: "Ese tipo de archivo no se admite. Usa PDF, imagen, Excel, Word, PowerPoint, CSV, XML, texto o ZIP." });
+    return;
+  }
+  const { rows: cuantos } = await db.query("SELECT COUNT(*)::int AS n FROM documentos WHERE tarea_id = $1", [tarea.id]);
+  if (cuantos[0].n >= MAX_ARCHIVOS) {
+    res.status(409).json({ error: `Una tarea admite hasta ${MAX_ARCHIVOS} archivos.` });
+    return;
+  }
+  const key = `tareas/${tarea.id}/${Date.now()}-${nombre.replace(/[^\w.-]+/g, "_")}`;
+  await subirArchivo(key, archivo.buffer, archivo.mimetype);
+  await db.query(
+    `INSERT INTO documentos (cliente_id, tarea_id, nombre_archivo, storage_key, tipo_mime, tamano_bytes, subido_por)
+     VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+    [tarea.cliente_id, tarea.id, nombre, key, archivo.mimetype, archivo.size, req.employee.id]
+  );
+  await registrarEvento(db, tarea.id, req.employee.id, "archivo", nombre);
+  await db.query("UPDATE tareas SET updated_at = now() WHERE id = $1", [tarea.id]);
+  res.status(201).json({ tarea: await tareaCompleta(db, tarea.id, req.employee) });
+}
+
+/** GET /api/tareas/:id/archivos/:archivoId — URL temporal de descarga. */
+export async function descargarArchivoHandler(req, res) {
+  const db = getPool();
+  const tarea = await tareaVisible(req, res, db);
+  if (!tarea) return;
+  const doc = await archivoDeTarea(db, tarea.id, req.params.archivoId);
+  if (!doc) {
+    res.status(404).json({ error: "Archivo no encontrado." });
+    return;
+  }
+  res.json({ url: await urlDescarga(doc.storage_key, doc.nombre_archivo) });
+}
+
+/** POST /api/tareas/:id/archivos/:archivoId/quitar — quien lo subió o quien gestiona la tarea. */
+export async function quitarArchivoHandler(req, res) {
+  const db = getPool();
+  const tarea = await tareaVisible(req, res, db);
+  if (!tarea) return;
+  const doc = await archivoDeTarea(db, tarea.id, req.params.archivoId);
+  if (!doc) {
+    res.status(404).json({ error: "Archivo no encontrado." });
+    return;
+  }
+  if (!puedeGestionar(req.employee, tarea) && doc.subido_por !== req.employee.id) {
+    res.status(403).json({ error: "Solo puede quitarlo quien lo subió o quien asignó la tarea." });
+    return;
+  }
+  await db.query("DELETE FROM documentos WHERE id = $1", [doc.id]);
+  // Si el almacenamiento falla, el archivo ya no se muestra; se deja registrado.
+  await borrarArchivo(doc.storage_key).catch((err) => console.error("[tareas] no se pudo borrar del almacenamiento:", err.message));
+  await registrarEvento(db, tarea.id, req.employee.id, "archivo_quitado", doc.nombre_archivo);
+  await db.query("UPDATE tareas SET updated_at = now() WHERE id = $1", [tarea.id]);
+  res.json({ tarea: await tareaCompleta(db, tarea.id, req.employee) });
 }
 
 /** GET /api/tareas/:id/historial — la línea de tiempo de la tarea. */

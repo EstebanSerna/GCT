@@ -17,7 +17,7 @@ export function ArchivosTarea({ tarea }: { tarea: ApiTarea }) {
     const fallos: string[] = [];
     for (const archivo of archivos) {
       if (archivo.size > MAX_BYTES_ARCHIVO) {
-        fallos.push(`${archivo.name}: pesa más de 15 MB.`);
+        fallos.push(`${archivo.name}: pesa más de 50 MB.`);
         continue;
       }
       const resultado = await adjuntarATarea(tarea.id, archivo);

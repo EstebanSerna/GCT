@@ -16,6 +16,7 @@ import {
   verComprobante,
 } from "./comprobantes.mjs";
 import { ErrorContable } from "./comun.mjs";
+import { MAXIMO_DOCUMENTO } from "../documentos.mjs";
 import { cargarReporte, causarDocumentos, documentosConocidos, listarDocumentos, omitirDocumento } from "./dian.mjs";
 import { consultarFacturas, descargarFactura, escribirIva, guardarFactura, listarFacturas, verPdfFactura } from "./facturas.mjs";
 import { deshacerImportacion, guardarPlantilla, importar, listarImportaciones, listarPlantillas } from "./importar.mjs";
@@ -29,7 +30,9 @@ export const RUTA_IMPORTAR = [
   "/contabilidad/empresas/:clienteId/facturas/consultar",
 ];
 
-const soporte = multer({ storage: multer.memoryStorage(), limits: { fileSize: 15 * 1024 * 1024 }, defParamCharset: "utf8" });
+// Las facturas llegan hasta 15 MB; los soportes de comprobantes, lo mismo que el archivo de documentos.
+const factura = multer({ storage: multer.memoryStorage(), limits: { fileSize: 15 * 1024 * 1024 }, defParamCharset: "utf8" });
+const soporte = multer({ storage: multer.memoryStorage(), limits: { fileSize: MAXIMO_DOCUMENTO }, defParamCharset: "utf8" });
 
 const empresa = express.Router({ mergeParams: true });
 empresa.get("/cuentas", listarCuentas);
@@ -45,7 +48,7 @@ empresa.get("/dian", listarDocumentos);
 empresa.get("/dian/conocidos", documentosConocidos);
 empresa.post("/dian/cargar", cargarReporte);
 empresa.get("/facturas", listarFacturas);
-empresa.post("/facturas", soporte.fields([{ name: "xml", maxCount: 1 }, { name: "pdf", maxCount: 1 }]), guardarFactura);
+empresa.post("/facturas", factura.fields([{ name: "xml", maxCount: 1 }, { name: "pdf", maxCount: 1 }]), guardarFactura);
 empresa.post("/facturas/consultar", consultarFacturas);
 empresa.post("/facturas/iva", escribirIva);
 empresa.get("/facturas/ver", verPdfFactura);

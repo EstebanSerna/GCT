@@ -180,7 +180,7 @@ api.get("/resumen-diario", requireGerenteOAbove, resumenDiarioHandler);
 // cuando el Content-Type es application/json.
 const subidaSoporte = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: 15 * 1024 * 1024 },
+  limits: { fileSize: MAXIMO_DOCUMENTO },
   // Para que los nombres con tildes y eñes lleguen bien escritos.
   defParamCharset: "utf8",
 });

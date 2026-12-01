@@ -10,7 +10,7 @@ import { esEmailValido } from "./validation.mjs";
 
 const ESTADOS_OBLIGACION = ["pendiente", "presentado", "pagado"];
 const ESTADOS_QUE_EXIGEN_SOPORTE = ["presentado", "pagado"];
-const TAMANO_MAXIMO_ARCHIVO = 15 * 1024 * 1024; // 15 MB
+const TAMANO_MAXIMO_ARCHIVO = 50 * 1024 * 1024; // 50 MB
 const TIPOS_PERMITIDOS = new Set(["application/pdf", "image/jpeg", "image/png", "image/webp"]);
 const MINIMO_MOTIVO = 5;
 

@@ -29,7 +29,7 @@ export function rutaMisTareas(rol: string): string {
 }
 
 export const ARCHIVOS_ACEPTADOS = ".pdf,.jpg,.jpeg,.png,.webp,.xlsx,.xls,.csv,.txt,.xml,.doc,.docx,.ppt,.pptx,.zip";
-export const MAX_BYTES_ARCHIVO = 15 * 1024 * 1024;
+export const MAX_BYTES_ARCHIVO = 50 * 1024 * 1024;
 
 export function tamanoLegible(bytes: number | null): string {
   if (!bytes) return "";

@@ -318,7 +318,7 @@ export default function Tareas() {
                     const nuevos = Array.from(e.target.files ?? []);
                     e.target.value = "";
                     const grandes = nuevos.filter((f) => f.size > MAX_BYTES_ARCHIVO);
-                    setErrorForm(grandes.length ? `Cada archivo puede pesar hasta 15 MB: ${grandes.map((f) => f.name).join(", ")}.` : null);
+                    setErrorForm(grandes.length ? `Cada archivo puede pesar hasta 50 MB: ${grandes.map((f) => f.name).join(", ")}.` : null);
                     setArchivos((actuales) => [...actuales, ...nuevos.filter((f) => f.size <= MAX_BYTES_ARCHIVO)]);
                   }}
                 />
@@ -332,7 +332,7 @@ export default function Tareas() {
                   </button>
                 </span>
               ))}
-              <span className="text-xs text-ash">PDF, imágenes, Excel, Word, PowerPoint, CSV, XML o ZIP, hasta 15 MB cada uno.</span>
+              <span className="text-xs text-ash">PDF, imágenes, Excel, Word, PowerPoint, CSV, XML o ZIP, hasta 50 MB cada uno.</span>
             </div>
 
             {errorForm && <p className="text-sm text-folio-red sm:col-span-2">{errorForm}</p>}

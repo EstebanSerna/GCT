@@ -43,6 +43,8 @@ import {
   comentarHandler as comentarTareaHandler,
 } from "./tareas.mjs";
 import { contabilidad, cuerpoImportacion, errorContabilidad, RUTA_IMPORTAR } from "./contabilidad/rutas.mjs";
+import { notas } from "./notas.mjs";
+import { iniciarAvisos } from "./avisos.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const distDir = path.join(__dirname, "..", "dist");
@@ -161,6 +163,9 @@ api.post("/tareas/:id/archivos", requireAuth, subidaSoporte.single("archivo"), s
 api.get("/tareas/:id/archivos/:archivoId", requireAuth, descargarArchivoTareaHandler);
 api.post("/tareas/:id/archivos/:archivoId/quitar", requireAuth, quitarArchivoTareaHandler);
 
+// Notas y alertas de cada cliente.
+api.use("/notas", notas);
+
 // Contabilidad por cliente (plan de cuentas, comprobantes, libros, importación).
 api.use("/contabilidad", contabilidad);
 api.use(errorContabilidad);
@@ -186,4 +191,5 @@ try {
 
 app.listen(port, () => {
   console.log(`[gct] servidor de producción escuchando en el puerto ${port}`);
+  iniciarAvisos({ logger: console });
 });

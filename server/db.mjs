@@ -205,6 +205,51 @@ const MIGRATIONS = [
     creado_en TIMESTAMPTZ NOT NULL DEFAULT now()
   )`,
   ...MIGRACIONES_CONTABILIDAD,
+  // Notas de cada cliente y sus alertas. No se borran: se archivan.
+  `CREATE TABLE IF NOT EXISTS cliente_notas (
+    id SERIAL PRIMARY KEY,
+    cliente_id INTEGER NOT NULL REFERENCES clientes(id) ON DELETE CASCADE,
+    titulo TEXT NOT NULL,
+    detalle TEXT,
+    tema TEXT NOT NULL DEFAULT 'general',
+    destacada BOOLEAN NOT NULL DEFAULT false,
+    alerta_fecha DATE,
+    alerta_base DATE,
+    alerta_ciclo INTEGER NOT NULL DEFAULT 0,
+    alerta_dias_antes INTEGER NOT NULL DEFAULT 0,
+    alerta_repite TEXT NOT NULL DEFAULT 'no',
+    avisar_a INTEGER[] NOT NULL DEFAULT '{}',
+    alerta_atendida_en TIMESTAMPTZ,
+    alerta_ultimo_envio TIMESTAMPTZ,
+    archivada BOOLEAN NOT NULL DEFAULT false,
+    creada_por INTEGER REFERENCES employees(id) ON DELETE SET NULL,
+    creada_en TIMESTAMPTZ NOT NULL DEFAULT now(),
+    actualizada_en TIMESTAMPTZ NOT NULL DEFAULT now()
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_cliente_notas_cliente ON cliente_notas (cliente_id)`,
+  `CREATE INDEX IF NOT EXISTS idx_cliente_notas_alerta ON cliente_notas (alerta_fecha) WHERE archivada = false`,
+  `CREATE TABLE IF NOT EXISTS cliente_nota_eventos (
+    id SERIAL PRIMARY KEY,
+    nota_id INTEGER NOT NULL REFERENCES cliente_notas(id) ON DELETE CASCADE,
+    employee_id INTEGER REFERENCES employees(id) ON DELETE SET NULL,
+    accion TEXT NOT NULL,
+    detalle TEXT,
+    fecha_alerta DATE,
+    creado_en TIMESTAMPTZ NOT NULL DEFAULT now()
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_cliente_nota_eventos ON cliente_nota_eventos (nota_id, id)`,
+  // Un resumen por persona y por día.
+  `CREATE TABLE IF NOT EXISTS cliente_nota_envios (
+    id SERIAL PRIMARY KEY,
+    employee_id INTEGER NOT NULL REFERENCES employees(id) ON DELETE CASCADE,
+    dia DATE NOT NULL,
+    estado TEXT NOT NULL,
+    intentos INTEGER NOT NULL DEFAULT 1,
+    notas INTEGER NOT NULL DEFAULT 0,
+    detalle TEXT,
+    actualizado_en TIMESTAMPTZ NOT NULL DEFAULT now(),
+    UNIQUE (employee_id, dia)
+  )`,
 ];
 
 export async function migrate({ logger = console } = {}) {

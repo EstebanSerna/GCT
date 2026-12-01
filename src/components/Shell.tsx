@@ -1,12 +1,14 @@
 import { useState } from "react";
 import type { ReactNode } from "react";
 import { NavLink, useNavigate } from "react-router-dom";
-import { Menu, X, Fingerprint, ShieldCheck, CalendarDays, Users, Eye, ListChecks, BookOpen } from "lucide-react";
+import { Menu, X, Fingerprint, ShieldCheck, CalendarDays, Users, Eye, ListChecks, BookOpen, Bell } from "lucide-react";
 import { useApp } from "../context/AppContext";
 import logo from "../assets/logo-mark.png";
 import { RingMark } from "./Stamp";
 import { AvisosTareas, FranjaTareas } from "./AvisosTareas";
 import { misPendientes } from "../lib/tareas";
+import { porAtender } from "../lib/notas";
+import { FranjaAlertas } from "./AvisosNotas";
 
 const ROL_LABEL: Record<string, string> = {
   super_admin: "Super admin",
@@ -17,7 +19,7 @@ const ROL_LABEL: Record<string, string> = {
 };
 
 export function Shell({ children }: { children: ReactNode }) {
-  const { usuarioActual, cerrarSesion, impersonando, salirDeImpersonacion, tareas } = useApp();
+  const { usuarioActual, cerrarSesion, impersonando, salirDeImpersonacion, tareas, notas } = useApp();
   const navigate = useNavigate();
   const [menuAbierto, setMenuAbierto] = useState(false);
 
@@ -39,6 +41,8 @@ export function Shell({ children }: { children: ReactNode }) {
       <span className="sr-only"> tareas por hacer</span>
     </span>
   );
+
+  const alertas = notas.filter(porAtender).length;
 
   const marca = (
     <div className="flex items-center gap-2.5 px-1">
@@ -134,6 +138,19 @@ export function Shell({ children }: { children: ReactNode }) {
       >
         <CalendarDays size={14} /> Calendario
       </NavLink>
+      <NavLink
+        to="/alertas"
+        onClick={() => setMenuAbierto(false)}
+        className={({ isActive }) => `${linkBase} ${isActive ? linkActive : linkIdle}`}
+      >
+        <Bell size={14} /> Notas y alertas
+        {alertas > 0 && (
+          <span className="ml-auto flex h-5 min-w-5 items-center justify-center rounded-full bg-white px-1.5 text-[11px] font-bold text-magenta-deep">
+            {alertas}
+            <span className="sr-only"> alertas por atender</span>
+          </span>
+        )}
+      </NavLink>
     </nav>
   );
 
@@ -220,6 +237,7 @@ export function Shell({ children }: { children: ReactNode }) {
 
       <main className="min-w-0 flex-1 overflow-y-auto bg-paper">
         <FranjaTareas />
+        <FranjaAlertas />
         {children}
         {/* Espacio para que el botón flotante no tape lo último de la página. */}
         {porHacer > 0 && <div className="h-20" aria-hidden />}

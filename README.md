@@ -142,6 +142,33 @@ ya que solo se notifica a la gerente). Si en el futuro se necesita enviar
 a más números o de forma abierta, hay que verificar un número de WhatsApp
 Business real dentro de un Portafolio de Negocios verificado en Meta.
 
+## Notas y alertas por cliente
+
+Cada cliente tiene su bloc de notas (en "Clientes", en la pestaña "Notas" de
+su contabilidad y en "Notas y alertas"). Una nota puede marcarse como "Tener
+presente" y llevar una alerta con fecha, días de anticipación, repetición y
+personas a quienes avisar. La alerta sigue activa hasta que alguien la marca
+como atendida y cuenta qué se hizo. Las notas no se borran: se archivan, y
+queda el historial.
+
+### Correo de las alertas
+
+Sin configurar nada, el botón "Enviar por correo" abre el correo de la
+persona con el aviso escrito. Para que salgan solos (un resumen diario por
+persona desde las 7 a. m. de Colombia), crea una cuenta en
+[Resend](https://resend.com) o [Brevo](https://www.brevo.com), verifica el
+dominio remitente (registros DNS desde el panel del hosting) y define en el
+servidor de Railway:
+
+- `CORREO_PROVEEDOR`: `resend` o `brevo`
+- `CORREO_API_KEY`: la clave de ese servicio (nunca va en el repositorio)
+- `CORREO_REMITENTE`: por ejemplo `avisos@tu-dominio.com`
+- `CORREO_NOMBRE` (opcional)
+
+Se usa la API por HTTPS porque Railway bloquea el SMTP en sus planes básicos.
+El correo lleva el cliente, el título y la fecha; el texto de la nota solo se
+ve dentro de la plataforma.
+
 ## Despliegue en producción
 
 La arquitectura está dividida en dos partes:

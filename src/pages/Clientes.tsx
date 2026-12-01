@@ -18,8 +18,11 @@ import {
   RotateCcw,
   FileText,
   Pencil,
+  Bell,
 } from "lucide-react";
 import { EditarCliente } from "../components/EditarCliente";
+import { NotasCliente } from "../components/NotasCliente";
+import { porAtender } from "../lib/notas";
 import { useApp } from "../context/AppContext";
 import { Stamp } from "../components/Stamp";
 import type { Cliente, Obligacion, Documento } from "../data/seed";
@@ -46,7 +49,7 @@ function riesgoCliente(c: Cliente, hoy: Date): "verde" | "amber" | "rojo" {
 }
 
 export default function Clientes() {
-  const { usuarioActual, clientes } = useApp();
+  const { usuarioActual, clientes, notas } = useApp();
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const [busqueda, setBusqueda] = useState("");
@@ -172,6 +175,7 @@ export default function Clientes() {
           filtrados.map((c) => {
             const proxima = proximaPendiente(c);
             const pendientes = c.obligaciones.filter((o) => o.estado === "pendiente").length;
+            const alertas = notas.filter((n) => n.clienteId === c.id && porAtender(n)).length;
             return (
               <button
                 key={c.id}
@@ -191,6 +195,12 @@ export default function Clientes() {
                   </p>
                 </div>
                 <div className="flex shrink-0 items-center gap-2">
+                  {alertas > 0 && (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-magenta/10 px-2 py-0.5 font-mono text-[10px] text-magenta-deep">
+                      <Bell size={10} /> {alertas}
+                      <span className="sr-only"> alertas por atender</span>
+                    </span>
+                  )}
                   {c.estadoCartera === "en_mora" && (
                     <span className="hidden rounded-full border-[1.5px] border-folio-red bg-white/40 px-2 py-0.5 font-mono text-[10px] uppercase tracking-wide text-folio-red sm:inline-block">
                       Mora
@@ -329,6 +339,10 @@ function DetalleCliente({ cliente, hoy, onVolver }: { cliente: Cliente; hoy: Dat
           <p className="mt-1.5 text-sm leading-relaxed text-ink/80">{cliente.notas}</p>
         </div>
       )}
+
+      <div className="mt-8">
+        <NotasCliente clienteId={cliente.id} />
+      </div>
 
       <p className="mt-8 text-sm text-ash">
         {cliente.obligaciones.length} obligaciones en total · {pendientes} pendiente{pendientes === 1 ? "" : "s"}

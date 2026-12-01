@@ -16,6 +16,7 @@ import {
   type Rol,
 } from "../lib/api";
 import { formatoNombre } from "../lib/texto";
+import { apiNotas, type AccionNota, type DatosNota, type Nota } from "../lib/notas";
 
 // Mientras el super admin está "viendo como" otra persona, el token real de
 // su propia cuenta se guarda acá aparte — así volver es instantáneo y no
@@ -77,6 +78,15 @@ interface AppState {
   marcarTareasVistas: (ids: string[]) => Promise<void>;
   comentarTarea: (tareaId: string, texto: string) => Promise<{ ok: boolean; error?: string }>;
   actualizarTarea: (tareaId: string, cambios: CambiosTarea) => Promise<{ ok: boolean; error?: string }>;
+  /** Notas sin archivar de los clientes a los que la cuenta tiene acceso. */
+  notas: Nota[];
+  notasListas: boolean;
+  /** true cuando el servidor ya puede enviar los correos de las alertas. */
+  correoAutomatico: boolean;
+  recargarNotas: () => void;
+  /** Con notaId corrige esa nota; sin él crea una nueva en el cliente. */
+  guardarNota: (clienteId: string, datos: DatosNota, notaId?: string) => Promise<{ ok: boolean; error?: string }>;
+  accionNota: (id: string, accion: AccionNota, extra?: { comentario?: string; fecha?: string }) => Promise<{ ok: boolean; error?: string }>;
   usuarios: Usuario[];
   impersonando: boolean;
   iniciarImpersonacion: (id: number) => Promise<{ ok: boolean; error?: string; rol?: Rol }>;
@@ -92,6 +102,22 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [cargandoClientes, setCargandoClientes] = useState(false);
   const [tareas, setTareas] = useState<ApiTarea[]>([]);
   const [impersonando, setImpersonando] = useState(false);
+  const [notas, setNotas] = useState<Nota[]>([]);
+  const [notasListas, setNotasListas] = useState(false);
+  const [correoAutomatico, setCorreoAutomatico] = useState(false);
+
+  const recargarNotas = useCallback(() => {
+    apiNotas
+      .listar()
+      .then((r) => {
+        setNotas(r.notas);
+        setCorreoAutomatico(r.correoAutomatico);
+        setNotasListas(true);
+      })
+      .catch(() => {
+        /* sin conexión un momento: se intenta en la siguiente vuelta */
+      });
+  }, []);
 
   // Clientes y tareas se cargan juntos: son lo que cada pantalla necesita
   // apenas hay sesión (o cuando el super admin cambia de perfil).
@@ -110,7 +136,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       .catch(() => {
         /* igual que arriba */
       });
-  }, []);
+    recargarNotas();
+  }, [recargarNotas]);
 
   // Al cargar la app, si hay un token guardado, valida la sesión contra el
   // servidor en vez de pedir usuario/contraseña de nuevo cada vez.
@@ -145,6 +172,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         .catch(() => {
           /* sin conexión un momento: se intenta en la siguiente vuelta */
         });
+      recargarNotas();
     };
     const alVolver = () => {
       if (document.visibilityState === "visible") refrescar();
@@ -155,7 +183,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       window.clearInterval(reloj);
       document.removeEventListener("visibilitychange", alVolver);
     };
-  }, [haySesion, usuarioActual?.dbId]);
+  }, [haySesion, usuarioActual?.dbId, recargarNotas]);
 
   async function marcarTareasVistas(ids: string[]) {
     if (!ids.length) return;
@@ -188,6 +216,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setUsuarioActual(null);
     setClientes([]);
     setTareas([]);
+    setNotas([]);
+    setNotasListas(false);
     setImpersonando(false);
     localStorage.removeItem(ADMIN_TOKEN_KEY);
     void api.logout();
@@ -201,6 +231,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setToken(token);
       setUsuarioActual(aUsuario(employee));
       setImpersonando(true);
+      setNotas([]);
+      setNotasListas(false);
       cargarClientes();
       return { ok: true, rol: employee.rol as Rol };
     } catch (err) {
@@ -214,6 +246,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     localStorage.removeItem(ADMIN_TOKEN_KEY);
     setToken(tokenPropio);
     setImpersonando(false);
+    setNotas([]);
+    setNotasListas(false);
     try {
       const { employee } = await api.me();
       setUsuarioActual(aUsuario(employee));
@@ -266,6 +300,33 @@ export function AppProvider({ children }: { children: ReactNode }) {
       return { ok: true };
     } catch (err) {
       return { ok: false, error: err instanceof Error ? err.message : "No se pudieron guardar los datos." };
+    }
+  }
+
+  function conNota(nota: Nota) {
+    // Las archivadas salen de la lista principal; las demás se reemplazan o se agregan.
+    setNotas((prev) => [...(nota.archivada ? [] : [nota]), ...prev.filter((n) => n.id !== nota.id)]);
+  }
+
+  async function guardarNota(clienteId: string, datos: DatosNota, notaId?: string) {
+    try {
+      const { nota } = notaId ? await apiNotas.editar(notaId, datos) : await apiNotas.crear(clienteId, datos);
+      conNota(nota);
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : "No se pudo guardar la nota." };
+    }
+  }
+
+  async function accionNota(id: string, accion: AccionNota, extra?: { comentario?: string; fecha?: string }) {
+    try {
+      const { nota } = await apiNotas.accion(id, accion, extra);
+      conNota(nota);
+      return { ok: true };
+    } catch (err) {
+      // Si alguien más la cambió, se trae lo último.
+      recargarNotas();
+      return { ok: false, error: err instanceof Error ? err.message : "No se pudo completar." };
     }
   }
 
@@ -339,6 +400,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
         quitarArchivoTarea,
         marcarTareasVistas,
         comentarTarea,
+        notas,
+        notasListas,
+        correoAutomatico,
+        recargarNotas,
+        guardarNota,
+        accionNota,
         usuarios,
         impersonando,
         iniciarImpersonacion,

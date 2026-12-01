@@ -11,10 +11,13 @@ import Cuentas from "./Cuentas";
 import Terceros from "./Terceros";
 import Libros from "./Libros";
 import Importar from "./Importar";
+import { TenerPresente } from "../../components/AvisosNotas";
+import { NotasCliente } from "../../components/NotasCliente";
 import { Aviso, Cargando } from "./ui";
 
 const SECCIONES = [
   { id: "dian", titulo: "Token DIAN" },
+  { id: "notas", titulo: "Notas" },
   { id: "facturas", titulo: "Facturas" },
   { id: "comprobantes", titulo: "Comprobantes" },
   { id: "libros", titulo: "Libros" },
@@ -86,6 +89,7 @@ function Contenido({ clienteId, seccion }: { clienteId: string; seccion: string 
         <>
           <h1 className="font-display text-2xl font-semibold text-ink sm:text-3xl">{empresa.nombre}</h1>
           {empresa.nit && <p className="mt-1 text-sm text-ash">NIT {empresa.nit}</p>}
+          {seccion !== "notas" && <TenerPresente clienteId={clienteId} />}
           <nav className="mt-5 flex gap-1 overflow-x-auto border-b border-ink/10" aria-label="Secciones de contabilidad">
             {SECCIONES.map((s) => (
               <NavLink
@@ -100,7 +104,9 @@ function Contenido({ clienteId, seccion }: { clienteId: string; seccion: string 
             ))}
           </nav>
           <div className="mt-6">
-            {seccion === "libros" ? (
+            {seccion === "notas" ? (
+              <NotasCliente clienteId={clienteId} />
+            ) : seccion === "libros" ? (
               <Libros {...datos} nombreEmpresa={empresa.nombre} nitEmpresa={empresa.nit} />
             ) : seccion === "cuentas" ? (
               <Cuentas {...datos} />

@@ -19,7 +19,7 @@ const MINIMO_COMENTARIO = 5;
 const MINUTOS_ENTRE_ENVIOS = 10;
 
 const SELECT_NOTA = `
-  SELECT n.*, to_char(n.alerta_fecha, 'YYYY-MM-DD') AS alerta_fecha_txt,
+  SELECT n.*, c.retirado_en, to_char(n.alerta_fecha, 'YYYY-MM-DD') AS alerta_fecha_txt,
          to_char(n.alerta_base, 'YYYY-MM-DD') AS alerta_base_txt,
          c.nombre AS cliente_nombre, c.responsable_id, c.revisor_id,
          er.coordinador_id AS responsable_coordinador_id,
@@ -112,7 +112,7 @@ async function notaConAcceso(db, req) {
 async function clienteConAcceso(db, req) {
   const id = idDe(req.params.clienteId, "Cliente inválido.");
   const { rows } = await db.query(
-    `SELECT c.id, c.responsable_id, c.revisor_id, er.coordinador_id AS responsable_coordinador_id,
+    `SELECT c.id, c.responsable_id, c.revisor_id, c.retirado_en, er.coordinador_id AS responsable_coordinador_id,
             ev.coordinador_id AS revisor_coordinador_id
      FROM clientes c
      LEFT JOIN employees er ON er.id = c.responsable_id
@@ -178,7 +178,8 @@ async function listar(req, res) {
   const equipo = await equipoActivo(db);
   const hoy = hoyBogota();
   res.json({
-    notas: rows.filter((r) => puedeAcceder(req.employee, r)).map((r) => publicNota(r, req.employee, equipo, hoy)),
+    // Las de un cliente retirado dejan de salir en el seguimiento.
+    notas: rows.filter((r) => !r.retirado_en && puedeAcceder(req.employee, r)).map((r) => publicNota(r, req.employee, equipo, hoy)),
     correoAutomatico: correoConfigurado(),
   });
 }
@@ -201,6 +202,7 @@ async function personas(req, res) {
 async function crear(req, res) {
   const db = getPool();
   const cliente = await clienteConAcceso(db, req);
+  if (cliente.retirado_en) throw new ErrorNota(409, "El cliente está retirado.");
   const nota = leerNota(req.body, personasDe(await equipoActivo(db), cliente, req.employee), null, hoyBogota());
   const a = nota.alerta;
   const id = await conTransaccion(async (tx) => {

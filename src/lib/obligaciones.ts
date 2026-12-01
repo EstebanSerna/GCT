@@ -54,6 +54,9 @@ export function formatoFechaCorta(iso: string) {
   return `${d} ${MESES_CORTOS[m - 1]} ${y}`;
 }
 
+/** El día (yyyy-mm-dd) de un instante, en la hora del equipo: de noche la fecha universal ya es la del día siguiente. */
+export const diaLocal = (instante: string) => (instante ? new Date(instante).toLocaleDateString("en-CA") : "");
+
 export function diasEntreFechas(hoy: Date, iso: string) {
   const [y, m, d] = iso.split("-").map(Number);
   const objetivo = new Date(y, m - 1, d);

@@ -12,6 +12,7 @@ import {
   type TipoImportacion,
   mensajeDe,
 } from "../../lib/contabilidad";
+import { guardarOriginal } from "../../lib/documentos";
 import { TIPOS, camposDe, construirFilas, detectarEncabezado, emparejar, leerArchivo, normalizar, plantillaGct, reconocer, type Hoja } from "../../lib/importacion";
 import type { DatosContables } from "./Empresa";
 import { Aviso, Boton, Campo, entrada, tarjeta } from "./ui";
@@ -23,7 +24,7 @@ export default function Importar(datos: DatosContables) {
   const { empresaId, puedeAprobar, recargar } = datos;
   const [tipo, setTipo] = useState<TipoImportacion>(datos.cuentas.length ? "saldos" : "cuentas");
   const [origen, setOrigen] = useState("Siigo");
-  const [archivo, setArchivo] = useState<{ nombre: string; hojas: Hoja[] } | null>(null);
+  const [archivo, setArchivo] = useState<{ nombre: string; hojas: Hoja[]; original: File } | null>(null);
   const [indiceHoja, setIndiceHoja] = useState(0);
   const [filaEncabezado, setFilaEncabezado] = useState(0);
   const [columnas, setColumnas] = useState<Record<string, number>>({});
@@ -81,7 +82,7 @@ export default function Importar(datos: DatosContables) {
       const hojas = await leerArchivo(f);
       if (!hojas.some((h) => h.filas.length > 1)) throw new Error("El archivo está vacío.");
       const primera = Math.max(0, hojas.findIndex((h) => h.filas.length > 1));
-      setArchivo({ nombre: f.name, hojas });
+      setArchivo({ nombre: f.name, hojas, original: f });
       setIndiceHoja(primera);
       // Un reporte conocido decide también qué se está cargando.
       let destino = tipo;
@@ -167,7 +168,8 @@ export default function Importar(datos: DatosContables) {
       if (aplicar) {
         setArchivo(null);
         setRevision(null);
-        setExito(`${TIPOS[tipo].titulo}: importación completada desde ${archivo.nombre}.`);
+        const copia = await guardarOriginal(empresaId, archivo.original, "importacion", [], TIPOS[tipo].titulo);
+        setExito(`${TIPOS[tipo].titulo}: importación completada desde ${archivo.nombre}. ${copia.texto}`);
         await Promise.all([recargar(), cargarHistorial()]);
       } else setRevision(r);
     } catch (e) {

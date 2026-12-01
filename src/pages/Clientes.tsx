@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import {
   Search,
   ChevronLeft,
@@ -19,52 +19,46 @@ import {
   FileText,
   Pencil,
   Bell,
+  Plus,
+  Upload,
+  UserMinus,
+  FolderOpen,
 } from "lucide-react";
-import { EditarCliente } from "../components/EditarCliente";
+import { FichaCliente } from "../components/FichaCliente";
+import { ImportarObligaciones } from "../components/ImportarObligaciones";
+import { AccionesObligacion, NuevaObligacion, ObligacionesAnuladas } from "../components/Obligaciones";
+import { proximaPendiente, riesgoDe } from "../lib/riesgo";
+import { Boton } from "./contabilidad/ui";
 import { NotasCliente } from "../components/NotasCliente";
 import { porAtender } from "../lib/notas";
 import { useApp } from "../context/AppContext";
 import { Stamp } from "../components/Stamp";
 import type { Cliente, Obligacion, Documento } from "../data/seed";
 import { api } from "../lib/api";
-import { iconoObligacion, ESTADO_INFO, formatoFechaCorta, diasEntreFechas, etiquetaTiempo } from "../lib/obligaciones";
+import { estaAbierta } from "../lib/tareas";
+import { formatoNombre } from "../lib/texto";
+import { iconoObligacion, ESTADO_INFO, formatoFechaCorta, diasEntreFechas, etiquetaTiempo, diaLocal } from "../lib/obligaciones";
 import { proximaFechaAnual, aniosDesde, diaMesCorto, formatoPesos, CARTERA_INFO } from "../lib/relacion";
 
 const DIAS_SPOTLIGHT = 14;
 
-function proximaPendiente(c: Cliente): Obligacion | null {
-  const pendientes = c.obligaciones
-    .filter((o) => o.estado === "pendiente")
-    .sort((a, b) => a.vencimiento.localeCompare(b.vencimiento));
-  return pendientes[0] ?? null;
-}
-
-function riesgoCliente(c: Cliente, hoy: Date): "verde" | "amber" | "rojo" {
-  const proxima = proximaPendiente(c);
-  if (!proxima) return "verde";
-  const dias = diasEntreFechas(hoy, proxima.vencimiento);
-  if (dias <= 3) return "rojo";
-  if (dias <= 7) return "amber";
-  return "verde";
-}
-
 export default function Clientes() {
-  const { usuarioActual, clientes, notas } = useApp();
+  const { usuarioActual, clientes, clientesRetirados, notas } = useApp();
+  const gerencia = usuarioActual?.rol === "gerente" || usuarioActual?.rol === "super_admin";
+  const [panel, setPanel] = useState<"nuevo" | "importar" | null>(null);
+  const [verRetirados, setVerRetirados] = useState(false);
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const [busqueda, setBusqueda] = useState("");
 
   const hoy = useMemo(() => new Date(), []);
 
-  // Gerencia y super admin ven a todos los clientes de la firma; contador/a
-  // y auxiliar solo ven los que tienen asignados — así su panel no se llena
-  // de clientes que no les corresponden.
-  const misClientes = useMemo(() => {
-    if (!usuarioActual || usuarioActual.rol === "gerente" || usuarioActual.rol === "super_admin") return clientes;
-    return clientes.filter((c) => c.responsableId === String(usuarioActual.dbId));
-  }, [clientes, usuarioActual]);
+  // Gerencia ve todos los clientes de la firma; el resto, los que lleva (como
+  // responsable, revisor o líder de ese equipo) — así su panel no se llena de
+  // clientes que no le corresponden.
+  const misClientes = useMemo(() => clientes.filter((c) => c.acceso !== false), [clientes]);
 
-  const seleccionado = id ? misClientes.find((c) => c.id === id) ?? null : null;
+  const seleccionado = id ? [...misClientes, ...clientesRetirados].find((c) => c.id === id) ?? null : null;
 
   const fechasEspeciales = useMemo(() => {
     const eventos: { cliente: Cliente; tipo: "cumpleaños" | "aniversario"; dias: number; detalle: string }[] = [];
@@ -98,7 +92,7 @@ export default function Clientes() {
   }, [misClientes, busqueda]);
 
   if (seleccionado) {
-    return <DetalleCliente cliente={seleccionado} hoy={hoy} onVolver={() => navigate("/clientes")} />;
+    return <DetalleCliente key={seleccionado.id} cliente={seleccionado} hoy={hoy} onVolver={() => navigate("/clientes")} />;
   }
 
   const esPropio = usuarioActual?.rol === "contador" || usuarioActual?.rol === "auxiliar";
@@ -113,6 +107,27 @@ export default function Clientes() {
       <p className="mt-2 text-sm text-ash">
         {misClientes.length} clientes · {totalPendientes} obligaciones tributarias pendientes
       </p>
+
+      {gerencia && panel === null && (
+        <div className="mt-4 flex flex-wrap gap-2">
+          <Boton onClick={() => setPanel("nuevo")}>
+            <Plus size={14} /> Nuevo cliente
+          </Boton>
+          <Boton variante="secundario" onClick={() => setPanel("importar")}>
+            <Upload size={14} /> Cargar obligaciones
+          </Boton>
+        </div>
+      )}
+      {panel === "nuevo" && (
+        <FichaCliente
+          onCerrar={() => setPanel(null)}
+          onCreado={(nuevo) => {
+            setPanel(null);
+            navigate(`/clientes/${nuevo}`);
+          }}
+        />
+      )}
+      {panel === "importar" && <ImportarObligaciones onCerrar={() => setPanel(null)} />}
 
       {fechasEspeciales.length > 0 && (
         <div className="mt-6 rounded-2xl border border-magenta/15 bg-magenta/5 p-4 sm:p-5">
@@ -206,29 +221,80 @@ export default function Clientes() {
                       Mora
                     </span>
                   )}
-                  <Stamp estado={riesgoCliente(c, hoy)} compact />
+                  <Stamp estado={riesgoDe(c, hoy)} compact />
                 </div>
               </button>
             );
           })
         )}
       </div>
+
+      {gerencia && clientesRetirados.length > 0 && (
+        <div className="mt-8">
+          <button
+            type="button"
+            aria-expanded={verRetirados}
+            onClick={() => setVerRetirados((v) => !v)}
+            className="text-xs font-semibold text-ash underline underline-offset-4 hover:text-magenta-deep"
+          >
+            {verRetirados ? "Ocultar retirados" : `Ver clientes retirados (${clientesRetirados.length})`}
+          </button>
+          {verRetirados && (
+            <div className="mt-3 flex flex-col gap-2">
+              {clientesRetirados.map((c) => (
+                <button
+                  key={c.id}
+                  onClick={() => navigate(`/clientes/${c.id}`)}
+                  className="rounded-lg border border-ink/10 bg-ink/5 px-4 py-3 text-left hover:border-magenta/40"
+                >
+                  <p className="truncate text-sm font-medium text-ink">{c.nombre}</p>
+                  <p className="mt-0.5 truncate text-xs text-ash">
+                    Retirado el {formatoFechaCorta(diaLocal(c.retiro?.en ?? ""))} · {c.retiro?.motivo}
+                  </p>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }
 
 function DetalleCliente({ cliente, hoy, onVolver }: { cliente: Cliente; hoy: Date; onVolver: () => void }) {
-  const { usuarios, usuarioActual, actualizarEstadoObligacion, subirSoporteObligacion } = useApp();
+  const { usuarioActual, tareas, actualizarEstadoObligacion, subirSoporteObligacion, recargarClientes, recargarNotas } = useApp();
   const [editando, setEditando] = useState(false);
-  const puedeEditar = usuarioActual?.editaClientes === true;
+  const [agregando, setAgregando] = useState(false);
+  const [retirando, setRetirando] = useState(false);
+  const [motivo, setMotivo] = useState("");
+  const [ocupado, setOcupado] = useState(false);
+  const [errorRetiro, setErrorRetiro] = useState<string | null>(null);
+  const gerencia = usuarioActual?.rol === "gerente" || usuarioActual?.rol === "super_admin";
+  const retirado = Boolean(cliente.retiro);
+  const puedeEditar = gerencia || usuarioActual?.editaClientes === true;
+  const abiertas = tareas.filter((t) => t.clienteId === cliente.id && estaAbierta(t)).length;
+
+  async function cambiarRetiro(accion: () => Promise<unknown>) {
+    setErrorRetiro(null);
+    setOcupado(true);
+    try {
+      await accion();
+      await recargarClientes();
+      recargarNotas();
+      setRetirando(false);
+      setMotivo("");
+    } catch (x) {
+      setErrorRetiro(x instanceof Error ? x.message : "No se pudo completar.");
+    } finally {
+      setOcupado(false);
+    }
+  }
   const proxima = proximaPendiente(cliente);
   const pendientes = cliente.obligaciones.filter((o) => o.estado === "pendiente").length;
   const cumple = proximaFechaAnual(cliente.contacto.fechaNacimiento, hoy);
   const aniversario = proximaFechaAnual(cliente.clienteDesde, hoy);
   const aniosCliente = aniosDesde(cliente.clienteDesde, hoy);
   const cartera = CARTERA_INFO[cliente.estadoCartera];
-  const nombreResponsable = usuarios.find((u) => u.dbId !== undefined && String(u.dbId) === cliente.responsableId)?.nombre ?? "Sin asignar";
-  const nombreRevisor = usuarios.find((u) => u.dbId !== undefined && String(u.dbId) === cliente.revisorId)?.nombre ?? "Sin asignar";
 
   const porMes = useMemo(() => {
     const grupos = new Map<string, Obligacion[]>();
@@ -256,18 +322,33 @@ function DetalleCliente({ cliente, hoy, onVolver }: { cliente: Cliente; hoy: Dat
             <IdCard size={12} /> {cliente.nit}
           </p>
           <h1 className="mt-1 font-display text-2xl font-semibold text-ink sm:text-3xl">{cliente.nombre}</h1>
-          <p className="mt-1 text-sm text-ash">
-            {cliente.regimen} · {cliente.ciudad}
-          </p>
-          {puedeEditar && !editando && (
-            <button
-              type="button"
-              onClick={() => setEditando(true)}
-              className="mt-2 inline-flex items-center gap-1.5 rounded-full border border-ink/15 bg-white/80 px-3 py-1 text-xs font-semibold text-ink hover:border-magenta/40 hover:text-magenta-deep"
+          <p className="mt-1 text-sm text-ash">{[cliente.regimen, cliente.ciudad].filter(Boolean).join(" · ")}</p>
+          <div className="mt-2 flex flex-wrap gap-2">
+            <Link
+              to={`/contabilidad/${cliente.id}/documentos`}
+              className="inline-flex items-center gap-1.5 rounded-full border border-ink/15 bg-white/80 px-3 py-1 text-xs font-semibold text-ink hover:border-magenta/40 hover:text-magenta-deep"
             >
-              <Pencil size={11} /> Editar datos y NIT
-            </button>
-          )}
+              <FolderOpen size={11} /> Documentos
+            </Link>
+            {puedeEditar && !editando && (
+              <button
+                type="button"
+                onClick={() => setEditando(true)}
+                className="inline-flex items-center gap-1.5 rounded-full border border-ink/15 bg-white/80 px-3 py-1 text-xs font-semibold text-ink hover:border-magenta/40 hover:text-magenta-deep"
+              >
+                <Pencil size={11} /> Editar ficha
+              </button>
+            )}
+            {gerencia && !retirado && !retirando && (
+              <button
+                type="button"
+                onClick={() => setRetirando(true)}
+                className="inline-flex items-center gap-1.5 rounded-full border border-folio-red/30 bg-white/80 px-3 py-1 text-xs font-semibold text-folio-red hover:bg-folio-red/10"
+              >
+                <UserMinus size={11} /> Retirar cliente
+              </button>
+            )}
+          </div>
         </div>
         <span
           className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border-[1.5px] ${cartera.ring} bg-white/40 px-3 py-1 font-mono text-xs uppercase tracking-wide ${cartera.text}`}
@@ -276,7 +357,64 @@ function DetalleCliente({ cliente, hoy, onVolver }: { cliente: Cliente; hoy: Dat
         </span>
       </div>
 
-      {editando && <EditarCliente cliente={cliente} onCerrar={() => setEditando(false)} />}
+      {editando && <FichaCliente cliente={cliente} onCerrar={() => setEditando(false)} />}
+
+      {cliente.retiro && (
+        <div className="mt-5 rounded-xl border border-folio-amber/40 bg-folio-amber/10 p-4 text-sm text-ink">
+          <p className="font-semibold">
+            Cliente retirado el {formatoFechaCorta(diaLocal(cliente.retiro.en))}
+            {cliente.retiro.por ? ` por ${formatoNombre(cliente.retiro.por)}` : ""}
+          </p>
+          <p className="mt-1">Motivo: {cliente.retiro.motivo}</p>
+          <p className="mt-1 text-xs text-ash">No aparece en los semáforos, tareas nuevas ni alertas. Su información se conserva.</p>
+          {gerencia && (
+            <Boton variante="secundario" className="mt-3" ocupado={ocupado} onClick={() => void cambiarRetiro(() => api.reactivarCliente(cliente.id))}>
+              Reactivar cliente
+            </Boton>
+          )}
+          {errorRetiro && <p className="mt-2 text-xs text-folio-red">{errorRetiro}</p>}
+        </div>
+      )}
+
+      {retirando && !retirado && (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            void cambiarRetiro(() => api.retirarCliente(cliente.id, motivo));
+          }}
+          className="mt-5 flex flex-col gap-2 rounded-xl border border-folio-red/30 bg-folio-red/5 p-4"
+        >
+          <p className="text-sm font-semibold text-ink">Retirar a {cliente.nombre}</p>
+          <p className="text-xs text-ash">
+            Deja de aparecer en el trabajo del equipo. No se borra nada y puedes reactivarlo.
+            {abiertas > 0 && (
+              <strong className="text-folio-red">
+                {" "}
+                Tiene {abiertas} tarea{abiertas === 1 ? "" : "s"} sin finalizar: revísalas en Tareas.
+              </strong>
+            )}
+          </p>
+          <label className="flex flex-col gap-1 text-xs font-medium text-ink">
+            ¿Por qué se retira?
+            <input
+              value={motivo}
+              onChange={(e) => setMotivo(e.target.value)}
+              autoFocus
+              maxLength={500}
+              className="rounded-lg border border-ink/15 bg-white px-3 py-2 text-sm font-normal outline-none focus:border-magenta"
+            />
+          </label>
+          {errorRetiro && <p className="text-xs text-folio-red">{errorRetiro}</p>}
+          <div className="flex justify-end gap-2">
+            <Boton variante="secundario" className="px-3 py-1.5 text-xs" onClick={() => setRetirando(false)}>
+              Cancelar
+            </Boton>
+            <Boton type="submit" variante="peligro" className="px-3 py-1.5 text-xs" ocupado={ocupado} disabled={motivo.trim().length < 5}>
+              Confirmar retiro
+            </Boton>
+          </div>
+        </form>
+      )}
 
       {/* Contacto y relación */}
       <div className="mt-6 grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -284,12 +422,12 @@ function DetalleCliente({ cliente, hoy, onVolver }: { cliente: Cliente; hoy: Dat
           <p className="flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-wider text-ash">
             <UserCircle2 size={13} /> Persona de contacto
           </p>
-          <p className="mt-1.5 text-sm font-medium text-ink">{cliente.contacto.nombre}</p>
+          <p className="mt-1.5 text-sm font-medium text-ink">{cliente.contacto.nombre || "Sin registrar"}</p>
           <p className="mt-1 flex items-center gap-1.5 text-xs text-ash">
-            <Phone size={12} /> {cliente.contacto.telefono}
+            <Phone size={12} /> {cliente.contacto.telefono || "Sin teléfono"}
           </p>
-          <p className="mt-0.5 flex items-center gap-1.5 text-xs text-ash">
-            <Mail size={12} /> {cliente.contacto.correo}
+          <p className="mt-0.5 flex items-center gap-1.5 break-all text-xs text-ash">
+            <Mail size={12} className="shrink-0" /> {cliente.contacto.correo || "Sin correo"}
           </p>
           <p className="mt-2 flex items-center gap-1.5 text-xs text-magenta-deep">
             <Cake size={12} />
@@ -315,8 +453,8 @@ function DetalleCliente({ cliente, hoy, onVolver }: { cliente: Cliente; hoy: Dat
               ? `Cliente desde ${formatoFechaCorta(cliente.clienteDesde)} · ${aniosCliente} año${aniosCliente === 1 ? "" : "s"}`
               : "Fecha de vinculación no registrada"}
           </p>
-          <p className="mt-1 text-xs text-ash">Responsable: {nombreResponsable}</p>
-          <p className="text-xs text-ash">Revisado por: {nombreRevisor}</p>
+          <p className="mt-1 text-xs text-ash">Responsable: {cliente.responsableNombre ?? "Sin asignar"}</p>
+          <p className="text-xs text-ash">Revisado por: {cliente.revisorNombre ?? "Sin asignar"}</p>
           {aniversario.dias <= DIAS_SPOTLIGHT && (
             <p className="mt-2 flex items-center gap-1.5 text-xs text-magenta-deep">
               <PartyPopper size={12} />
@@ -325,12 +463,16 @@ function DetalleCliente({ cliente, hoy, onVolver }: { cliente: Cliente; hoy: Dat
           )}
         </div>
 
-        <div className="rounded-lg border border-ink/10 bg-white/60 p-4 sm:col-span-2">
-          <p className="flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-wider text-ash">
-            <Wallet size={13} /> Honorarios
-          </p>
-          <p className="mt-1.5 text-sm font-medium text-ink">{formatoPesos(cliente.honorariosMensuales)} / mes</p>
-        </div>
+        {cliente.honorariosMensuales !== null && (
+          <div className="rounded-lg border border-ink/10 bg-white/60 p-4 sm:col-span-2">
+            <p className="flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-wider text-ash">
+              <Wallet size={13} /> Honorarios
+            </p>
+            <p className="mt-1.5 text-sm font-medium text-ink">
+              {cliente.honorariosMensuales ? `${formatoPesos(cliente.honorariosMensuales)} / mes` : "Sin registrar"}
+            </p>
+          </div>
+        )}
       </div>
 
       {cliente.notas && (
@@ -340,13 +482,35 @@ function DetalleCliente({ cliente, hoy, onVolver }: { cliente: Cliente; hoy: Dat
         </div>
       )}
 
-      <div className="mt-8">
-        <NotasCliente clienteId={cliente.id} />
-      </div>
+      {!retirado && (
+        <div className="mt-8">
+          <NotasCliente clienteId={cliente.id} />
+        </div>
+      )}
 
-      <p className="mt-8 text-sm text-ash">
-        {cliente.obligaciones.length} obligaciones en total · {pendientes} pendiente{pendientes === 1 ? "" : "s"}
-      </p>
+      <div className="mt-8 flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="font-display text-lg font-semibold text-ink">Obligaciones</h2>
+          <p className="text-sm text-ash">
+            {cliente.obligaciones.length} en total · {pendientes} pendiente{pendientes === 1 ? "" : "s"}
+          </p>
+        </div>
+        {!retirado && !agregando && (
+          <Boton className="px-3 py-1.5 text-xs" onClick={() => setAgregando(true)}>
+            <Plus size={13} /> Agregar obligación
+          </Boton>
+        )}
+      </div>
+      {agregando && (
+        <div className="mt-3">
+          <NuevaObligacion clienteId={cliente.id} onCerrar={() => setAgregando(false)} />
+        </div>
+      )}
+      {!proxima && !retirado && (
+        <p className="mt-3 rounded-lg border border-folio-amber/40 bg-folio-amber/10 px-4 py-3 text-sm text-ink">
+          Este cliente no tiene vencimientos pendientes cargados. Agrega los que siguen para que el semáforo sirva.
+        </p>
+      )}
 
       {proxima && (
         <div className="relative mt-4 overflow-hidden rounded-2xl bg-ink px-6 py-6 text-paper">
@@ -378,12 +542,14 @@ function DetalleCliente({ cliente, hoy, onVolver }: { cliente: Cliente; hoy: Dat
                   hoy={hoy}
                   onCambiarEstado={actualizarEstadoObligacion}
                   onSubirSoporte={subirSoporteObligacion}
+                  soloLectura={retirado}
                 />
               ))}
             </div>
           </div>
         ))}
       </div>
+      <ObligacionesAnuladas clienteId={cliente.id} cambios={cliente.obligaciones.length} />
     </div>
   );
 }
@@ -399,7 +565,9 @@ function ObligacionCard({
   hoy,
   onCambiarEstado,
   onSubirSoporte,
+  soloLectura,
 }: {
+  soloLectura: boolean;
   obligacion: Obligacion;
   hoy: Date;
   onCambiarEstado: (obligacionId: string, estado: "pendiente") => Promise<{ ok: boolean; error?: string }>;
@@ -506,7 +674,7 @@ function ObligacionCard({
           </div>
         )}
 
-        <div className="mt-3 flex flex-wrap items-center gap-2">
+        <div className={`mt-3 flex flex-wrap items-center gap-2 ${soloLectura ? "hidden" : ""}`}>
           {obligacion.estado === "pendiente" ? (
             <>
               <button
@@ -536,6 +704,7 @@ function ObligacionCard({
         </div>
 
         {error && <p className="mt-1.5 text-xs text-folio-red">{error}</p>}
+        {!soloLectura && <AccionesObligacion obligacion={obligacion} />}
       </div>
     </div>
   );

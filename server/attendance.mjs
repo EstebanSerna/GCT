@@ -1,5 +1,6 @@
 import { getPool } from "./db.mjs";
 import { notificarAsistencia } from "./whatsapp.mjs";
+import { horaTexto as horaDeColombia } from "./resumen.mjs";
 
 const EARTH_RADIUS_M = 6371000;
 
@@ -77,10 +78,7 @@ export function createMarkHandler(tipo) {
     void notificarAsistencia({
       nombreEmpleado: req.employee.nombre,
       tipo,
-      horaTexto: new Date(rows[0].registrado_en).toLocaleTimeString("es-CO", {
-        hour: "numeric",
-        minute: "2-digit",
-      }),
+      horaTexto: horaDeColombia(new Date(rows[0].registrado_en)),
       dentroDeRango,
     });
   };
@@ -93,7 +91,8 @@ export async function getTodayHandler(req, res) {
   const { rows } = await db.query(
     `SELECT id, tipo, registrado_en
      FROM attendance_records
-     WHERE employee_id = $1 AND registrado_en::date = now()::date
+     WHERE employee_id = $1
+       AND (registrado_en AT TIME ZONE 'America/Bogota')::date = (now() AT TIME ZONE 'America/Bogota')::date
      ORDER BY registrado_en ASC`,
     [req.employee.id]
   );

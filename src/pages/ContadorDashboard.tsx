@@ -6,10 +6,10 @@ import { PasosTarea } from "../components/PasosTarea";
 import { ArchivosTarea } from "../components/ArchivosTarea";
 import { MensajeDelDia } from "../components/MensajeDelDia";
 import { MENSAJES_CONTADOR, MENSAJES_AUXILIAR, mensajeDelDia } from "../data/mensajes";
-import type { Cliente } from "../data/seed";
 import type { ApiTarea } from "../lib/api";
-import { diasEntreFechas, etiquetaTiempo, formatoFechaCorta, iconoObligacion } from "../lib/obligaciones";
+import { diasEntreFechas, etiquetaTiempo, formatoFechaCorta, iconoObligacion, diaLocal } from "../lib/obligaciones";
 import { PRIORIDAD_INFO, estaAbierta, estaVencida, hoyISO } from "../lib/tareas";
+import { riesgoDe } from "../lib/riesgo";
 
 // Las tareas sin fecha límite van al final de la lista.
 const SIN_FECHA = "9999-12-31";
@@ -22,16 +22,6 @@ interface ItemPendiente {
   obligacionId?: string;
   titulo: string;
   tarea?: ApiTarea;
-}
-
-function riesgoDe(c: Cliente, hoy: Date): "verde" | "amber" | "rojo" {
-  const pendientes = c.obligaciones.filter((o) => o.estado === "pendiente").sort((a, b) => a.vencimiento.localeCompare(b.vencimiento));
-  const proxima = pendientes[0];
-  if (!proxima) return "verde";
-  const dias = diasEntreFechas(hoy, proxima.vencimiento);
-  if (dias <= 3) return "rojo";
-  if (dias <= 7) return "amber";
-  return "verde";
 }
 
 export default function ContadorDashboard() {
@@ -74,6 +64,7 @@ export default function ContadorDashboard() {
   const conRiesgo = useMemo(() => misClientes.map((c) => riesgoDe(c, hoy)), [misClientes, hoy]);
   const enRiesgo = conRiesgo.filter((r) => r === "rojo").length;
   const porRevisar = conRiesgo.filter((r) => r === "amber").length;
+  const sinCalendario = conRiesgo.filter((r) => r === "sin").length;
 
   // El contexto trae también las tareas del equipo si eres líder, así que
   // acá se recortan a las que tienes asignadas tú.
@@ -135,10 +126,16 @@ export default function ContadorDashboard() {
             <p className="text-xs text-folio-amber">Por revisar</p>
           </div>
           <div className="rounded-lg border border-folio-green/30 bg-folio-green/5 p-3 sm:p-4">
-            <p className="font-mono text-xl font-semibold text-folio-green sm:text-2xl">{misClientes.length - enRiesgo - porRevisar}</p>
+            <p className="font-mono text-xl font-semibold text-folio-green sm:text-2xl">{misClientes.length - enRiesgo - porRevisar - sinCalendario}</p>
             <p className="text-xs text-folio-green">Al día</p>
           </div>
         </div>
+      )}
+
+      {sinCalendario > 0 && (
+        <p className="mt-3 text-xs text-folio-amber">
+          {sinCalendario} cliente{sinCalendario === 1 ? "" : "s"} sin vencimientos cargados: agrégalos en su ficha.
+        </p>
       )}
 
       <div className="mt-8 flex flex-col gap-2.5">
@@ -233,7 +230,7 @@ export default function ContadorDashboard() {
                 <p className="text-xs font-medium text-ash">{t.clienteNombre}</p>
                 <p className="mt-0.5 font-medium text-ink">{t.titulo}</p>
                 <p className="mt-1 font-mono text-[11px] text-ash">
-                  Finalizada {t.completadaEn ? formatoFechaCorta(t.completadaEn.slice(0, 10)) : ""}
+                  Finalizada {t.completadaEn ? formatoFechaCorta(diaLocal(t.completadaEn)) : ""}
                 </p>
                 <div className="mt-2">
                   <PasosTarea tarea={t} />

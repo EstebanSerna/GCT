@@ -16,7 +16,8 @@ export function agruparPorDiaYEmpleado(registros: RegistroAsistenciaAdmin[]): Fi
   const grupos = new Map<string, FilaReporte>();
 
   for (const r of registros) {
-    const fechaISO = r.registrado_en.slice(0, 10);
+    // El día se toma en hora de Colombia: después de las 7 p. m. la fecha universal ya es la del día siguiente.
+    const fechaISO = new Date(r.registrado_en).toLocaleDateString("en-CA", { timeZone: "America/Bogota" });
     const clave = `${fechaISO}__${r.employee_id}`;
 
     if (!grupos.has(clave)) {

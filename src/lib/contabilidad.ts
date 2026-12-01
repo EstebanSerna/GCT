@@ -4,6 +4,7 @@ import type { Factura } from "./facturas";
 import type { DocumentoConocido } from "./pdf";
 
 export interface Empresa {
+  retirado: boolean;
   id: string;
   nombre: string;
   nit: string;
@@ -384,7 +385,7 @@ export function leerValor(texto: string): number {
 }
 
 /** CSV para Excel en español: separado por ";" y con coma decimal. */
-export function descargarTabla(encabezado: string[], filas: (string | number)[][], nombreArchivo: string) {
+export function descargarTabla(encabezado: string[], filas: (string | number)[][], nombreArchivo: string): File {
   const celda = (v: string | number) => {
     if (typeof v === "number") return String(v).replace(".", ",");
     // Un texto que empieza como fórmula no debe ejecutarse al abrirlo en Excel.
@@ -400,6 +401,7 @@ export function descargarTabla(encabezado: string[], filas: (string | number)[][
   a.click();
   a.remove();
   URL.revokeObjectURL(url);
+  return new File([csv], nombreArchivo);
 }
 
 export const mensajeDe = (error: unknown) => (error instanceof Error ? error.message : "No se pudo completar la operación.");

@@ -12,7 +12,7 @@ import {
   type ApiTarea,
   type NuevaTarea,
   type CambiosTarea,
-  type DatosCliente,
+  type CamposFicha,
   type Rol,
 } from "../lib/api";
 import { formatoNombre } from "../lib/texto";
@@ -49,7 +49,14 @@ function aUsuario(emp: ApiEmpleado): Usuario {
 }
 
 function aCliente(c: ApiCliente): Cliente {
-  return { ...c, nombre: formatoNombre(c.nombre), contacto: { ...c.contacto, nombre: formatoNombre(c.contacto.nombre) } };
+  const persona = (n: string | null) => (n ? formatoNombre(n) : n);
+  return {
+    ...c,
+    nombre: formatoNombre(c.nombre),
+    contacto: { ...c.contacto, nombre: formatoNombre(c.contacto.nombre) },
+    responsableNombre: persona(c.responsableNombre),
+    revisorNombre: persona(c.revisorNombre),
+  };
 }
 
 interface AppState {
@@ -59,13 +66,18 @@ interface AppState {
   /** Para cuando el registro deja la sesión ya iniciada (solo el correo del super admin). */
   iniciarSesionDesdeRegistro: (employee: ApiEmpleado) => void;
   cerrarSesion: () => void;
+  /** Clientes activos. */
   clientes: Cliente[];
+  /** Solo llegan a gerencia. */
+  clientesRetirados: Cliente[];
   cargandoClientes: boolean;
+  /** Vuelve a traer los clientes y sus obligaciones. */
+  recargarClientes: () => Promise<void>;
   /** Solo para volver a "pendiente" (deshacer un error) — marcar como
    * presentado/pagado exige el soporte, ver subirSoporteObligacion. */
   actualizarEstadoObligacion: (obligacionId: string, estado: "pendiente") => Promise<{ ok: boolean; error?: string }>;
   reasignarResponsable: (clienteId: string, responsableId: number | null) => Promise<{ ok: boolean; error?: string }>;
-  editarDatosCliente: (clienteId: string, datos: DatosCliente) => Promise<{ ok: boolean; error?: string }>;
+  editarDatosCliente: (clienteId: string, datos: CamposFicha) => Promise<{ ok: boolean; error?: string }>;
   subirSoporteObligacion: (
     obligacionId: string,
     estado: "presentado" | "pagado",
@@ -98,7 +110,7 @@ const AppContext = createContext<AppState | undefined>(undefined);
 export function AppProvider({ children }: { children: ReactNode }) {
   const [usuarioActual, setUsuarioActual] = useState<Usuario | null>(null);
   const [cargandoSesion, setCargandoSesion] = useState(true);
-  const [clientes, setClientes] = useState<Cliente[]>([]);
+  const [todos, setClientes] = useState<Cliente[]>([]);
   const [cargandoClientes, setCargandoClientes] = useState(false);
   const [tareas, setTareas] = useState<ApiTarea[]>([]);
   const [impersonando, setImpersonando] = useState(false);
@@ -121,15 +133,20 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   // Clientes y tareas se cargan juntos: son lo que cada pantalla necesita
   // apenas hay sesión (o cuando el super admin cambia de perfil).
+  const recargarClientes = useCallback(
+    () =>
+      api
+        .clientes()
+        .then(({ clientes: recibidos }) => setClientes(recibidos.map(aCliente)))
+        .catch(() => {
+          /* sin sesión válida o sin backend (dev local) — se queda como estaba */
+        }),
+    []
+  );
+
   const cargarClientes = useCallback(() => {
     setCargandoClientes(true);
-    api
-      .clientes()
-      .then(({ clientes: recibidos }) => setClientes(recibidos.map(aCliente)))
-      .catch(() => {
-        /* sin sesión válida o sin backend (dev local) — se queda vacío */
-      })
-      .finally(() => setCargandoClientes(false));
+    void recargarClientes().finally(() => setCargandoClientes(false));
     api
       .tareas()
       .then(({ tareas: recibidas }) => setTareas(recibidas))
@@ -137,7 +154,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         /* igual que arriba */
       });
     recargarNotas();
-  }, [recargarNotas]);
+  }, [recargarNotas, recargarClientes]);
 
   // Al cargar la app, si hay un token guardado, valida la sesión contra el
   // servidor en vez de pedir usuario/contraseña de nuevo cada vez.
@@ -258,7 +275,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }
 
   async function actualizarEstadoObligacion(obligacionId: string, estado: "pendiente") {
-    const anterior = clientes;
+    const anterior = todos;
     // Optimista: se ve el cambio de inmediato, y se revierte si el
     // servidor lo rechaza (por ejemplo, si ya no tiene ese cliente asignado).
     setClientes((prev) =>
@@ -291,12 +308,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }
   }
 
-  async function editarDatosCliente(clienteId: string, datos: DatosCliente) {
+  async function editarDatosCliente(clienteId: string, datos: CamposFicha) {
     try {
-      const { datos: guardados } = await api.editarDatosCliente(clienteId, datos);
-      setClientes((prev) =>
-        prev.map((c) => (c.id === clienteId ? { ...c, ...guardados, nombre: formatoNombre(guardados.nombre) } : c))
-      );
+      const { cliente } = await api.editarDatosCliente(clienteId, datos);
+      setClientes((prev) => prev.map((c) => (c.id === clienteId ? { ...aCliente({ ...cliente, obligaciones: [] }), obligaciones: c.obligaciones } : c)));
       return { ok: true };
     } catch (err) {
       return { ok: false, error: err instanceof Error ? err.message : "No se pudieron guardar los datos." };
@@ -331,10 +346,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }
 
   async function reasignarResponsable(clienteId: string, responsableId: number | null) {
-    const anterior = clientes;
+    const anterior = todos;
     setClientes((prev) => prev.map((c) => (c.id === clienteId ? { ...c, responsableId: responsableId === null ? null : String(responsableId) } : c)));
     try {
       await api.reasignarCliente(clienteId, responsableId);
+      void recargarClientes();
       return { ok: true };
     } catch (err) {
       setClientes(anterior);
@@ -387,8 +403,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
         iniciarSesion,
         iniciarSesionDesdeRegistro,
         cerrarSesion,
-        clientes,
+        clientes: todos.filter((c) => !c.retiro),
+        clientesRetirados: todos.filter((c) => c.retiro),
         cargandoClientes,
+        recargarClientes,
         actualizarEstadoObligacion,
         subirSoporteObligacion,
         reasignarResponsable,

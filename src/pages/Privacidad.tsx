@@ -3,7 +3,7 @@ import { LegalLayout, Seccion } from "../components/marketing/LegalLayout";
 
 export default function Privacidad() {
   return (
-    <LegalLayout titulo="Política de Privacidad y Tratamiento de Datos Personales" actualizado="24 de septiembre de 2026">
+    <LegalLayout titulo="Política de Privacidad y Tratamiento de Datos Personales" actualizado="30 de noviembre de 2026">
       <p>
         Esta política explica qué información recopila la plataforma de Gerencia Contable &amp; Tributaria ("GCT"),
         para qué la usa, con quién la comparte y qué derechos tienes sobre ella. Está redactada para coincidir
@@ -20,7 +20,7 @@ export default function Privacidad() {
           <a href="/#contacto" className="text-magenta-deep underline underline-offset-2 hover:text-magenta">
             formulario de contacto
           </a>{" "}
-          de este sitio.
+          de este sitio o al WhatsApp +57 310 384 4542.
         </p>
       </Seccion>
 
@@ -40,15 +40,16 @@ export default function Privacidad() {
           dispositivo y la hora. Finalidad: llevar el control interno de asistencia laboral. Fundamento: la
           relación laboral y el permiso de ubicación que el propio colaborador autoriza en su navegador. El
           colaborador nunca ve en su propia pantalla la distancia calculada a la oficina — ese dato solo lo ve la
-          gerencia, en su reporte interno. Un resumen automático (nombre del colaborador, si la marcación quedó
-          dentro o fuera del rango esperado, y la hora) se envía por WhatsApp a la gerente general a través de la
-          API de WhatsApp Business de Meta — nunca se envían las coordenadas exactas por ese medio.
+          gerencia, en su reporte interno. La gerencia puede enviar por WhatsApp (Meta) un resumen del día con el
+          nombre de cada colaborador, sus tareas y sus horas de entrada y salida, indicando si alguna marcación
+          quedó fuera del rango esperado. Si se activan las notificaciones automáticas, se envían por la API de
+          WhatsApp Business de Meta. Nunca se envían las coordenadas exactas por ese medio.
         </p>
         <p>
           <strong>Información de clientes de la firma.</strong> Dentro de la plataforma interna, los colaboradores
           autorizados de GCT registran y consultan datos de los clientes de la firma (NIT, régimen tributario,
-          ciudad, datos de contacto, honorarios, estado de cartera, notas) y suben documentos de soporte (PDF o
-          imágenes) que respaldan sus obligaciones tributarias. Finalidad: prestar el servicio contable y
+          ciudad, datos de contacto, honorarios, estado de cartera, notas) y suben la documentación contable y
+          tributaria de cada cliente (declaraciones, facturas, extractos, archivos contables y demás soportes). Finalidad: prestar el servicio contable y
           tributario contratado por cada cliente y darle seguimiento. Fundamento: la ejecución del contrato de
           servicios con cada cliente. Esta información no es pública; solo la ve el personal autorizado de GCT
           según su rol, y los documentos se descargan mediante enlaces temporales que vencen a los 5 minutos.
@@ -56,12 +57,9 @@ export default function Privacidad() {
         <p>
           <strong>Formulario de contacto de la página principal.</strong> El formulario que aparece en la portada
           pide nombre, empresa, correo, teléfono, el servicio de interés y un mensaje opcional.{" "}
-          <strong>
-            Actualmente este formulario no envía esta información a ningún servidor ni la almacena en ningún
-            lugar
-          </strong>{" "}
-          — solo muestra una confirmación en pantalla. Esta política se actualizará el día en que ese formulario
-          quede conectado a un sistema real de contacto.
+          Este formulario no guarda la información en los servidores de GCT: arma un mensaje y abre WhatsApp para
+          que tú lo envíes a la firma. Solo si pulsas enviar, GCT recibe esos datos, a través de WhatsApp (Meta),
+          y los usa para responder tu solicitud.
         </p>
         <p>
           <strong>Asistente de conversación (chat).</strong> El texto que escribes en el asistente virtual del
@@ -84,8 +82,8 @@ export default function Privacidad() {
             conversación para generar la respuesta.
           </li>
           <li>
-            <strong>Meta / WhatsApp Business Cloud API</strong> (Estados Unidos) — recibe el nombre del colaborador
-            y si su marcación de asistencia quedó dentro o fuera del rango esperado, para notificar a la gerencia.
+            <strong>Meta / WhatsApp</strong> (Estados Unidos) — recibe los mensajes que se envían a la firma desde la
+            página web y los resúmenes o avisos de tareas y asistencia que la gerencia envíe por ese medio.
           </li>
           <li>
             <strong>Railway</strong> — proveedor de infraestructura en la nube que aloja la base de datos y el

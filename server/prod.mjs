@@ -19,7 +19,6 @@ import {
   requireGerenteOAbove,
   requireLiderEquipoOAbove,
   requireSuperAdmin,
-  requireEditarClientes,
 } from "./auth.mjs";
 import { createMarkHandler, getTodayHandler, getAllHandler } from "./attendance.mjs";
 import { listHandler, listEquipoHandler, createHandler, updateHandler, deleteHandler, impersonarHandler } from "./employees.mjs";
@@ -28,9 +27,21 @@ import {
   actualizarObligacionHandler,
   actualizarClienteHandler,
   editarDatosClienteHandler,
+  crearClienteHandler,
+  retirarClienteHandler,
+  reactivarClienteHandler,
   subirSoporteHandler,
-  descargarDocumentoHandler,
 } from "./clientes.mjs";
+import {
+  MAXIMO_DOCUMENTO,
+  archivarDocumentoHandler,
+  clasificarDocumentoHandler,
+  descargarDocumentoHandler,
+  descargarExpedienteHandler,
+  listarDocumentosHandler,
+  restaurarDocumentoHandler,
+  subirDocumentoHandler,
+} from "./documentos.mjs";
 import {
   listarHandler as listarTareasHandler,
   crearHandler as crearTareaHandler,
@@ -44,6 +55,16 @@ import {
 } from "./tareas.mjs";
 import { contabilidad, cuerpoImportacion, errorContabilidad, RUTA_IMPORTAR } from "./contabilidad/rutas.mjs";
 import { notas } from "./notas.mjs";
+import {
+  anuladasHandler,
+  anularObligacionHandler,
+  crearObligacionesHandler,
+  editarObligacionHandler,
+  historialObligacionHandler,
+  importarObligacionesHandler,
+  restaurarObligacionHandler,
+} from "./obligaciones.mjs";
+import { resumenDiarioHandler } from "./resumen.mjs";
 import { iniciarAvisos } from "./avisos.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -104,7 +125,7 @@ app.all("/api/chat", createChatHandler({ logger: console }));
 const api = express.Router();
 // Las importaciones contables aceptan cuerpos grandes (va antes del límite
 // general y solo con sesión válida).
-api.use(RUTA_IMPORTAR, cuerpoImportacion);
+api.use([...RUTA_IMPORTAR, "/obligaciones-importar"], cuerpoImportacion);
 // Límite generoso (1mb) porque el registro incluye una foto de perfil en
 // base64 dentro del JSON.
 api.use(express.json({ limit: "1mb" }));
@@ -134,9 +155,25 @@ api.get("/employees/equipo", requireLiderEquipoOAbove, listEquipoHandler);
 // — el filtro vive dentro del handler porque depende de datos (el
 // responsable_id de cada cliente), no solo del rol en sí.
 api.get("/clientes", requireAuth, listClientesHandler);
-api.patch("/clientes/:id", requireAuth, actualizarClienteHandler);
-api.patch("/clientes/:id/datos", requireEditarClientes, editarDatosClienteHandler);
+// Crear y retirar clientes es solo de gerencia; el resto de permisos finos
+// viven en cada handler.
+api.post("/clientes", requireGerenteOAbove, crearClienteHandler);
+api.post("/clientes/:id/retiro", requireGerenteOAbove, retirarClienteHandler);
+api.post("/clientes/:id/reactivar", requireGerenteOAbove, reactivarClienteHandler);
+api.patch("/clientes/:id", requireLiderEquipoOAbove, actualizarClienteHandler);
+api.patch("/clientes/:id/datos", requireAuth, editarDatosClienteHandler);
 api.patch("/obligaciones/:id", requireAuth, actualizarObligacionHandler);
+
+// Obligaciones tributarias de cada cliente.
+api.post("/clientes/:id/obligaciones", requireAuth, crearObligacionesHandler);
+api.get("/clientes/:id/obligaciones-anuladas", requireAuth, anuladasHandler);
+api.patch("/obligaciones/:id/datos", requireAuth, editarObligacionHandler);
+api.post("/obligaciones/:id/anular", requireAuth, anularObligacionHandler);
+api.post("/obligaciones/:id/restaurar", requireAuth, restaurarObligacionHandler);
+api.get("/obligaciones/:id/historial", requireAuth, historialObligacionHandler);
+api.post("/obligaciones-importar", requireGerenteOAbove, importarObligacionesHandler);
+
+api.get("/resumen-diario", requireGerenteOAbove, resumenDiarioHandler);
 
 // Soportes: multer procesa el multipart ANTES de llegar al handler —
 // convive bien con el express.json() de arriba porque ese solo actúa
@@ -149,6 +186,15 @@ const subidaSoporte = multer({
 });
 api.post("/obligaciones/:id/soporte", requireAuth, subidaSoporte.single("archivo"), subirSoporteHandler);
 api.get("/documentos/:id/descargar", requireAuth, descargarDocumentoHandler);
+
+// Archivo de documentos de cada cliente.
+const subidaDocumento = multer({ storage: multer.memoryStorage(), limits: { fileSize: MAXIMO_DOCUMENTO }, defParamCharset: "utf8" });
+api.get("/clientes/:id/documentos", requireAuth, listarDocumentosHandler);
+api.get("/clientes/:id/expediente", requireAuth, descargarExpedienteHandler);
+api.post("/clientes/:id/documentos", requireAuth, subidaDocumento.single("archivo"), subirDocumentoHandler);
+api.patch("/documentos/:id", requireAuth, clasificarDocumentoHandler);
+api.post("/documentos/:id/archivar", requireAuth, archivarDocumentoHandler);
+api.post("/documentos/:id/restaurar", requireAuth, restaurarDocumentoHandler);
 
 // Tareas por cliente: gerencia ve y asigna todo; la líder de equipo asigna y
 // ve lo de su equipo; cada quien ve las suyas. Los permisos finos viven en

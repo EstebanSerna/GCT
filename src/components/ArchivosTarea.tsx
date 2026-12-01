@@ -41,7 +41,7 @@ export function ArchivosTarea({ tarea }: { tarea: ApiTarea }) {
   }
 
   async function quitar(archivo: ApiArchivoTarea) {
-    if (!window.confirm(`¿Quitar “${archivo.nombreArchivo}” de la tarea? El archivo se elimina.`)) return;
+    if (!window.confirm(`¿Quitar “${archivo.nombreArchivo}” de la tarea? Queda guardado entre los documentos archivados del cliente.`)) return;
     setError(null);
     setOcupado(archivo.id);
     const resultado = await quitarArchivoTarea(tarea.id, archivo.id);

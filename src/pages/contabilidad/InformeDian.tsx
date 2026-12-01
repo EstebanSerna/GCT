@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Download } from "lucide-react";
 import { pesos, saldo, mensajeDe } from "../../lib/contabilidad";
 import { descargarExcel } from "../../lib/excel";
+import { guardarOriginal } from "../../lib/documentos";
 import { balancePorNit, desgloseDeIva, formatoNit, movimientoPorComprobante } from "../../lib/informes";
 import { formatoFechaCorta } from "../../lib/obligaciones";
 import { NOMBRE_CLASE, type Preliminar } from "../../lib/preliminar";
@@ -12,11 +13,13 @@ import { Aviso, Boton, tarjeta } from "./ui";
 const celda = "py-1.5 pr-3 text-right font-mono whitespace-nowrap";
 const titulo = "border-b border-ink/10 text-left font-mono text-[10px] uppercase tracking-wider text-ash";
 
-export function InformeDian({ informe, nombreCliente }: { informe: Preliminar; nombreCliente: string }) {
+export function InformeDian({ informe, nombreCliente, empresaId }: { informe: Preliminar; nombreCliente: string; empresaId: string }) {
   const [error, setError] = useState<string | null>(null);
+  const [copia, setCopia] = useState<{ texto: string; error: boolean } | null>(null);
 
   async function descargar(cual: "movimiento" | "balance" | "iva") {
     setError(null);
+    setCopia(null);
     try {
       const encabezado = { empresa: `${nombreCliente} (PRELIMINAR DIAN)`, nit: formatoNit(informe.empresa.nit) };
       const hoja =
@@ -26,7 +29,8 @@ export function InformeDian({ informe, nombreCliente }: { informe: Preliminar; n
             ? desgloseDeIva(informe, NOMBRE_CLASE, encabezado)
             : movimientoPorComprobante(informe.movimiento, informe.hasta, encabezado);
       const nombre = nombreCliente.replace(/[^\p{L}\p{N}]+/gu, "-").slice(0, 60);
-      await descargarExcel(hoja, `${cual === "iva" ? "desglose-iva" : cual}-preliminar-${nombre}-${informe.desde}-a-${informe.hasta}.xlsx`);
+      const archivo = await descargarExcel(hoja, `${cual === "iva" ? "desglose-iva" : cual}-preliminar-${nombre}-${informe.desde}-a-${informe.hasta}.xlsx`);
+      setCopia(await guardarOriginal(empresaId, archivo, "informe", [informe.desde, informe.hasta], "Preliminar DIAN"));
     } catch (e) {
       setError(mensajeDe(e));
     }
@@ -34,6 +38,7 @@ export function InformeDian({ informe, nombreCliente }: { informe: Preliminar; n
 
   return (
     <div className="flex flex-col gap-4">
+      {copia && <Aviso tipo={copia.error ? "error" : "ok"}>{copia.texto}</Aviso>}
       <div className={`${tarjeta} flex flex-wrap items-center justify-between gap-3 p-4`}>
         <div>
           <h3 className="font-display text-lg font-semibold text-ink">Informe preliminar</h3>

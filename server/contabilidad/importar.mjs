@@ -1,5 +1,6 @@
 // Aplica (y deshace) las importaciones preparadas por importadores.mjs.
 import { getPool, conTransaccion } from "../db.mjs";
+import { conservarSoportes } from "../documentos.mjs";
 import { exigirAprobador, registrarEvento } from "./acceso.mjs";
 import { cargarCuentas } from "./catalogos.mjs";
 import { siguienteNumero } from "./comprobantes.mjs";
@@ -268,6 +269,8 @@ export async function deshacerImportacion(req, res) {
       throw new ErrorContable(409, "Ya hay movimientos con terceros de esta importación. Deshaz primero los comprobantes.");
     }
 
+    const { rows: porBorrar } = await tx.query("SELECT id FROM contab_comprobantes WHERE importacion_id = $1", [id]);
+    await conservarSoportes(tx, porBorrar.map((r) => r.id), "Soporte de un comprobante de una importación deshecha");
     await tx.query("DELETE FROM contab_comprobantes WHERE importacion_id = $1", [id]);
     await tx.query("DELETE FROM contab_cuentas WHERE importacion_id = $1", [id]);
     // Los terceros que ya se usan en otros comprobantes se conservan.

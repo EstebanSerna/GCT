@@ -1,4 +1,4 @@
-type Estado = "pendiente" | "en_progreso" | "completada" | "verde" | "amber" | "rojo";
+type Estado = "pendiente" | "en_progreso" | "completada" | "verde" | "amber" | "rojo" | "sin";
 
 const CONFIG: Record<Estado, { label: string; ring: string; dot: string; text: string }> = {
   pendiente: { label: "Pendiente", ring: "border-ash-light", dot: "bg-ash-light", text: "text-ash" },
@@ -7,6 +7,7 @@ const CONFIG: Record<Estado, { label: string; ring: string; dot: string; text: s
   verde: { label: "Al día", ring: "border-folio-green", dot: "bg-folio-green", text: "text-folio-green" },
   amber: { label: "Por revisar", ring: "border-folio-amber", dot: "bg-folio-amber", text: "text-folio-amber" },
   rojo: { label: "En riesgo", ring: "border-folio-red", dot: "bg-folio-red", text: "text-folio-red" },
+  sin: { label: "Sin calendario", ring: "border-ash-light", dot: "bg-ash-light", text: "text-ash" },
 };
 
 export function Stamp({ estado, compact = false }: { estado: Estado; compact?: boolean }) {

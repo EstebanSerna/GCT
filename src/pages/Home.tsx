@@ -8,6 +8,7 @@ import {
   LayoutDashboard,
   BadgeCheck,
   Sparkles,
+  MessageCircle,
 } from "lucide-react";
 import { Link } from "react-router-dom";
 import { MarketingNav } from "../components/marketing/MarketingNav";
@@ -16,6 +17,7 @@ import { ChatWidget } from "../components/marketing/ChatWidget";
 import { RingMark } from "../components/Stamp";
 import { serviciosSeed } from "../data/servicios";
 import logoMark from "../assets/logo-mark.png";
+import { enlaceWhatsApp, SALUDO_WEB } from "../lib/whatsapp";
 
 const STATS = [
   { valor: "+120", etiqueta: "empresas asesoradas" },
@@ -70,27 +72,51 @@ const PASOS = [
 ];
 
 function LeadForm() {
-  const [enviado, setEnviado] = useState(false);
+  /** El mensaje que se abrió en WhatsApp, por si hay que abrirlo de nuevo. */
+  const [enlace, setEnlace] = useState<string | null>(null);
 
   function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    // Demo: no hay backend conectado; solo confirmamos la intención de contacto.
-    setEnviado(true);
+    const datos = new FormData(e.currentTarget);
+    const campo = (nombre: string) => String(datos.get(nombre) ?? "").trim();
+    const mensaje = [
+      SALUDO_WEB,
+      "",
+      `Mi nombre: ${campo("nombre")}`,
+      campo("empresa") && `Empresa: ${campo("empresa")}`,
+      `Correo: ${campo("correo")}`,
+      `Teléfono: ${campo("telefono")}`,
+      `Necesito: ${campo("servicio")}`,
+      campo("detalle") && `Detalle: ${campo("detalle")}`,
+    ]
+      .filter((linea, i) => i === 1 || linea)
+      .join("\n");
+    const url = enlaceWhatsApp(mensaje);
+    window.open(url, "_blank", "noopener,noreferrer");
+    setEnlace(url);
   }
 
-  if (enviado) {
+  if (enlace) {
     return (
       <div className="flex flex-col items-center justify-center rounded-xl border border-folio-green/30 bg-folio-green/5 px-6 py-14 text-center">
         <CheckCircle2 size={34} className="text-folio-green" />
-        <h3 className="mt-4 font-display text-xl font-semibold text-ink">¡Listo, recibimos tu solicitud!</h3>
+        <h3 className="mt-4 font-display text-xl font-semibold text-ink">Falta un paso: envía el mensaje</h3>
         <p className="mt-2 max-w-sm text-sm text-ash">
-          Un asesor te contactará en menos de 24 horas hábiles para agendar tu diagnóstico gratuito.
+          Abrimos WhatsApp con tu solicitud ya escrita. Pulsa enviar allí para que nos llegue.
         </p>
+        <a
+          href={enlace}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="mt-5 inline-flex items-center gap-2 rounded-lg bg-[#1F7A4D] px-5 py-3 text-sm font-semibold text-white hover:bg-[#17603C]"
+        >
+          <MessageCircle size={16} /> Abrir WhatsApp
+        </a>
         <button
-          onClick={() => setEnviado(false)}
+          onClick={() => setEnlace(null)}
           className="mt-5 text-sm font-medium text-magenta-deep hover:underline"
         >
-          Enviar otra solicitud
+          Escribir otra solicitud
         </button>
       </div>
     );
@@ -102,6 +128,7 @@ function LeadForm() {
         <span className="font-medium text-ink">Nombre completo</span>
         <input
           required
+          name="nombre"
           type="text"
           placeholder="Tu nombre"
           className="rounded-lg border border-ash-light/50 bg-white px-3.5 py-2.5 text-sm text-ink outline-none transition-colors focus:border-magenta"
@@ -110,6 +137,7 @@ function LeadForm() {
       <label className="flex flex-col gap-1.5 text-sm">
         <span className="font-medium text-ink">Empresa</span>
         <input
+          name="empresa"
           type="text"
           placeholder="Nombre de tu empresa"
           className="rounded-lg border border-ash-light/50 bg-white px-3.5 py-2.5 text-sm text-ink outline-none transition-colors focus:border-magenta"
@@ -119,6 +147,7 @@ function LeadForm() {
         <span className="font-medium text-ink">Correo electrónico</span>
         <input
           required
+          name="correo"
           type="email"
           placeholder="tucorreo@empresa.com"
           className="rounded-lg border border-ash-light/50 bg-white px-3.5 py-2.5 text-sm text-ink outline-none transition-colors focus:border-magenta"
@@ -128,6 +157,7 @@ function LeadForm() {
         <span className="font-medium text-ink">Teléfono</span>
         <input
           required
+          name="telefono"
           type="tel"
           placeholder="+57 300 000 0000"
           className="rounded-lg border border-ash-light/50 bg-white px-3.5 py-2.5 text-sm text-ink outline-none transition-colors focus:border-magenta"
@@ -135,7 +165,7 @@ function LeadForm() {
       </label>
       <label className="flex flex-col gap-1.5 text-sm sm:col-span-2">
         <span className="font-medium text-ink">¿Qué necesitas?</span>
-        <select className="rounded-lg border border-ash-light/50 bg-white px-3.5 py-2.5 text-sm text-ink outline-none transition-colors focus:border-magenta">
+        <select name="servicio" className="rounded-lg border border-ash-light/50 bg-white px-3.5 py-2.5 text-sm text-ink outline-none transition-colors focus:border-magenta">
           {serviciosSeed.map((s) => (
             <option key={s.id}>{s.titulo}</option>
           ))}
@@ -145,6 +175,7 @@ function LeadForm() {
       <label className="flex flex-col gap-1.5 text-sm sm:col-span-2">
         <span className="font-medium text-ink">Cuéntanos un poco más (opcional)</span>
         <textarea
+          name="detalle"
           rows={3}
           placeholder="¿En qué podemos ayudarte?"
           className="resize-none rounded-lg border border-ash-light/50 bg-white px-3.5 py-2.5 text-sm text-ink outline-none transition-colors focus:border-magenta"
@@ -154,7 +185,7 @@ function LeadForm() {
         type="submit"
         className="mt-1 inline-flex items-center justify-center gap-2 rounded-lg bg-gradient-to-r from-magenta to-magenta-deep px-5 py-3 text-sm font-semibold text-white shadow-lg shadow-magenta/25 transition-transform hover:scale-[1.01] hover:shadow-magenta/35 sm:col-span-2"
       >
-        Solicitar diagnóstico gratuito <ArrowRight size={16} />
+        Solicitar diagnóstico por WhatsApp <ArrowRight size={16} />
       </button>
       <p className="text-xs text-ash sm:col-span-2">
         Al enviar este formulario aceptas nuestra{" "}
@@ -369,6 +400,16 @@ export default function Home() {
       </section>
 
       <MarketingFooter />
+
+      <a
+        href={enlaceWhatsApp(`${SALUDO_WEB} Quiero recibir información.`)}
+        target="_blank"
+        rel="noopener noreferrer"
+        aria-label="Escríbenos por WhatsApp"
+        className="fixed bottom-6 left-6 z-40 flex h-14 items-center gap-2 rounded-full bg-[#1F7A4D] px-5 text-sm font-semibold text-white shadow-lg shadow-black/25 transition-transform hover:scale-105"
+      >
+        <MessageCircle size={22} /> WhatsApp
+      </a>
 
       <ChatWidget />
     </div>

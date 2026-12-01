@@ -45,6 +45,12 @@ export async function urlDescarga(key, nombreArchivo, { enPantalla = false } = {
   );
 }
 
+/** El contenido de un archivo guardado. */
+export async function leerArchivo(key) {
+  const r = await client().send(new GetObjectCommand({ Bucket: bucketName(), Key: key }));
+  return r.Body.transformToByteArray();
+}
+
 export async function borrarArchivo(key) {
   await client().send(new DeleteObjectCommand({ Bucket: bucketName(), Key: key }));
 }

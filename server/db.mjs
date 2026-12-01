@@ -250,6 +250,32 @@ const MIGRATIONS = [
     actualizado_en TIMESTAMPTZ NOT NULL DEFAULT now(),
     UNIQUE (employee_id, dia)
   )`,
+  // Un cliente no se borra: se retira, con motivo, y se puede reactivar.
+  `ALTER TABLE clientes ADD COLUMN IF NOT EXISTS retirado_en TIMESTAMPTZ`,
+  `ALTER TABLE clientes ADD COLUMN IF NOT EXISTS retirado_por INTEGER REFERENCES employees(id) ON DELETE SET NULL`,
+  `ALTER TABLE clientes ADD COLUMN IF NOT EXISTS retiro_motivo TEXT`,
+  // Una obligación que no aplica se anula; nunca se borra.
+  `ALTER TABLE obligaciones ADD COLUMN IF NOT EXISTS anulada_en TIMESTAMPTZ`,
+  `ALTER TABLE obligaciones ADD COLUMN IF NOT EXISTS anulada_por INTEGER REFERENCES employees(id) ON DELETE SET NULL`,
+  `ALTER TABLE obligaciones ADD COLUMN IF NOT EXISTS anulada_motivo TEXT`,
+  `CREATE TABLE IF NOT EXISTS obligacion_eventos (
+    id SERIAL PRIMARY KEY,
+    obligacion_id INTEGER NOT NULL REFERENCES obligaciones(id) ON DELETE CASCADE,
+    employee_id INTEGER REFERENCES employees(id) ON DELETE SET NULL,
+    accion TEXT NOT NULL,
+    detalle TEXT,
+    creado_en TIMESTAMPTZ NOT NULL DEFAULT now()
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_obligacion_eventos ON obligacion_eventos (obligacion_id, id)`,
+  // Archivo de documentos de cada cliente: clasificación, y archivar en vez de borrar.
+  `ALTER TABLE documentos ADD COLUMN IF NOT EXISTS categoria TEXT`,
+  `ALTER TABLE documentos ADD COLUMN IF NOT EXISTS anio INTEGER`,
+  `ALTER TABLE documentos ADD COLUMN IF NOT EXISTS mes INTEGER`,
+  `ALTER TABLE documentos ADD COLUMN IF NOT EXISTS descripcion TEXT`,
+  `ALTER TABLE documentos ADD COLUMN IF NOT EXISTS huella TEXT`,
+  `ALTER TABLE documentos ADD COLUMN IF NOT EXISTS archivado_en TIMESTAMPTZ`,
+  `ALTER TABLE documentos ADD COLUMN IF NOT EXISTS archivado_por INTEGER REFERENCES employees(id) ON DELETE SET NULL`,
+  `CREATE INDEX IF NOT EXISTS idx_documentos_huella ON documentos (cliente_id, huella)`,
 ];
 
 export async function migrate({ logger = console } = {}) {

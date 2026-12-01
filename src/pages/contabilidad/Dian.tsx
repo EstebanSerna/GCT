@@ -6,6 +6,7 @@ import { Link } from "react-router-dom";
 import { Upload } from "lucide-react";
 import { contabilidad, mensajeDe, pesos, type DocumentoDian, type EstadoDian, type ListadoDian } from "../../lib/contabilidad";
 import { leerArchivo } from "../../lib/importacion";
+import { guardarOriginal } from "../../lib/documentos";
 import { formatoNit } from "../../lib/informes";
 import { documentosDelInforme, esDeLaEmpresa, generarPreliminar, leerToken, nitDelCliente, type Lectura } from "../../lib/preliminar";
 import type { DocumentoConocido } from "../../lib/pdf";
@@ -56,6 +57,8 @@ export default function Dian({ empresaId, cuentas, nombreEmpresa, nitEmpresa }: 
   const [error, setError] = useState<string | null>(null);
   const [exito, setExito] = useState<string | null>(null);
   const [rechazos, setRechazos] = useState<{ documento: string; motivo: string }[]>([]);
+  /** Qué pasó al guardar el archivo del token en los documentos del cliente. */
+  const [archivado, setArchivado] = useState<{ texto: string; error: boolean } | null>(null);
 
   const cargar = useCallback(
     async (cual: string) => {
@@ -81,6 +84,7 @@ export default function Dian({ empresaId, cuentas, nombreEmpresa, nitEmpresa }: 
     if (!archivo) return;
     limpiar();
     setToken(null);
+    setArchivado(null);
     setGuardado(false);
     setOcupado("subiendo");
     try {
@@ -100,8 +104,11 @@ export default function Dian({ empresaId, cuentas, nombreEmpresa, nitEmpresa }: 
           `Este archivo no es de ${nombreEmpresa} (NIT ${formatoNit(nit)}). Parece ser de ${duena.nombre} (NIT ${formatoNit(duena.nit)}). Elige ese cliente o sube el archivo correcto.`
         );
       }
-      generarPreliminar(lectura, nit); // Si el archivo no sirve, que falle aquí y se explique.
+      const prueba = generarPreliminar(lectura, nit); // Si el archivo no sirve, que falle aquí y se explique.
       setToken({ archivo: archivo.name, lectura, nit });
+      // El archivo queda guardado apenas se comprueba que es de este cliente.
+      const fechas = documentosDelInforme(prueba).map((d) => d.fecha).filter(Boolean);
+      void guardarOriginal(empresaId, archivo, "token_dian", fechas).then(setArchivado);
       // Las facturas que ya están en la nube se usan sin volver a subirlas.
       const cufes = lectura.filas.map((f) => String(f["CUFE/CUDE"] ?? "").trim()).filter(Boolean);
       const guardadas = await contabilidad.consultarFacturas(empresaId, cufes);
@@ -252,8 +259,8 @@ export default function Dian({ empresaId, cuentas, nombreEmpresa, nitEmpresa }: 
         <div className="max-w-xl">
           <h2 className="font-display text-lg font-semibold text-ink">Token de la DIAN de {nombreEmpresa}</h2>
           <p className="text-sm text-ash">
-            Sube el Excel de documentos que se descarga de la DIAN para este cliente. Obtienes el movimiento y el balance de prueba preliminares; no
-            se guarda nada hasta que lo pidas.
+            Sube el Excel de documentos que se descarga de la DIAN para este cliente. El archivo queda guardado en sus documentos y obtienes el
+            movimiento y el balance de prueba preliminares; no se contabiliza nada hasta que lo pidas.
           </p>
           {token && <p className="mt-1 text-xs text-ash">Archivo: {token.archivo}</p>}
         </div>
@@ -273,6 +280,14 @@ export default function Dian({ empresaId, cuentas, nombreEmpresa, nitEmpresa }: 
       </div>
 
       {error && <Aviso>{error}</Aviso>}
+      {archivado && (
+        <Aviso tipo={archivado.error ? "error" : "ok"}>
+          {archivado.texto}{" "}
+          <Link className="underline" to={`/contabilidad/${empresaId}/documentos`}>
+            Ver documentos
+          </Link>
+        </Aviso>
+      )}
       {exito && (
         <Aviso tipo="ok">
           {exito}{" "}
@@ -316,7 +331,7 @@ export default function Dian({ empresaId, cuentas, nombreEmpresa, nitEmpresa }: 
 
       {informe && (
         <>
-          <InformeDian informe={informe} nombreCliente={nombreEmpresa} />
+          <InformeDian informe={informe} nombreCliente={nombreEmpresa} empresaId={empresaId} />
           <div className={`${tarjeta} flex flex-wrap items-center justify-between gap-3 p-4`}>
             <p className="max-w-xl text-sm text-ash">
               ¿Quieres contabilizarlo? Guarda los documentos en este cliente para causarlos con sus cuentas.

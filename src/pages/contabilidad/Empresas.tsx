@@ -22,7 +22,7 @@ export default function Empresas() {
   const actividad = (e: Empresa) => e.porRevisar * 1000 + (e.cuentas > 0 ? 1 : 0);
   const visibles = (empresas ?? [])
     .filter((e) => !q || e.nombre.toLowerCase().includes(q) || e.nit.includes(q))
-    .sort((a, b) => actividad(b) - actividad(a) || a.nombre.localeCompare(b.nombre));
+    .sort((a, b) => Number(a.retirado) - Number(b.retirado) || actividad(b) - actividad(a) || a.nombre.localeCompare(b.nombre));
 
   return (
     <div className="mx-auto max-w-4xl px-5 py-8 sm:px-8 sm:py-10">
@@ -55,7 +55,10 @@ export default function Empresas() {
             className={`${tarjeta} flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-4 py-3.5 transition-colors hover:border-magenta/40`}
           >
             <div className="min-w-0">
-              <p className="truncate font-medium text-ink">{e.nombre}</p>
+              <p className="truncate font-medium text-ink">
+                {e.nombre}
+                {e.retirado && <span className="ml-2 rounded-full bg-ink/10 px-2 py-0.5 font-mono text-[10px] uppercase text-ash">Retirado</span>}
+              </p>
               <p className="text-xs text-ash">
                 {e.nit && `NIT ${e.nit} · `}
                 {e.cuentas === 0 ? "Sin plan de cuentas" : `${e.cuentas} cuentas`}

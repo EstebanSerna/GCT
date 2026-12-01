@@ -1,8 +1,9 @@
 import { Link } from "react-router-dom";
-import { MapPin } from "lucide-react";
+import { MapPin, MessageCircle } from "lucide-react";
 import { RingMark } from "../Stamp";
 import { serviciosSeed } from "../../data/servicios";
 import logo from "../../assets/logo-mark.png";
+import { enlaceWhatsApp, SALUDO_WEB, WHATSAPP_GCT_VISIBLE } from "../../lib/whatsapp";
 
 export function MarketingFooter() {
   return (
@@ -45,7 +46,17 @@ export function MarketingFooter() {
           <p className="font-mono text-[11px] uppercase tracking-wider text-paper/40">Contacto</p>
           <ul className="mt-3 flex flex-col gap-2.5 text-sm text-paper/60">
             <li>
-              <a href="#contacto" className="text-paper/60 hover:text-white">
+              <a
+                href={enlaceWhatsApp(`${SALUDO_WEB} Quiero recibir información.`)}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex items-center gap-2 text-paper/60 hover:text-white"
+              >
+                <MessageCircle size={14} className="shrink-0 text-magenta" /> WhatsApp {WHATSAPP_GCT_VISIBLE}
+              </a>
+            </li>
+            <li>
+              <a href="/#contacto" className="text-paper/60 hover:text-white">
                 Escríbenos por el formulario de contacto →
               </a>
             </li>

@@ -117,7 +117,7 @@ export async function enviarResumenes({ ahora = new Date(), logger = console } =
   const db = getPool();
   const hoy = hoyBogota(ahora);
   const { rows: alertas } = await db.query(
-    `${SELECT_ALERTAS} WHERE n.archivada = false AND n.alerta_fecha IS NOT NULL AND n.alerta_atendida_en IS NULL
+    `${SELECT_ALERTAS} WHERE n.archivada = false AND c.retirado_en IS NULL AND n.alerta_fecha IS NOT NULL AND n.alerta_atendida_en IS NULL
        AND n.alerta_fecha - n.alerta_dias_antes <= $1::date`,
     [hoy]
   );

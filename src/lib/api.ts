@@ -138,6 +138,43 @@ export interface DatosCliente {
   ciudad: string;
 }
 
+/** Campos de la ficha tal como los recibe el servidor. */
+export type CamposFicha = Partial<
+  Record<
+    | "nombre" | "nit" | "regimen" | "ciudad" | "tipoPersona" | "contactoNombre" | "contactoTelefono" | "contactoCorreo"
+    | "contactoFechaNacimiento" | "clienteDesde" | "honorarios" | "estadoCartera" | "responsableId" | "revisorId",
+    string
+  >
+>;
+
+export interface FilaObligacion {
+  fila: number;
+  cliente: string;
+  nit: string;
+  tipo: string;
+  obligacion: string;
+  vencimiento: string;
+}
+
+export interface ResultadoImportarObligaciones {
+  aplicado: boolean;
+  nuevas: number;
+  clientes: number;
+  repetidas: number;
+  anteriores: number;
+  invalidas: { total: number; filas: number[] };
+  sinCliente: { nombre: string; filas: number }[];
+  sinClienteTotal: number;
+}
+
+export interface ResumenDiario {
+  fecha: string;
+  totales: { finalizadas: number; enProceso: number; porEmpezar: number; paraHoy: number; vencidas: number; nuevas: number };
+  personas: { nombre: string; finalizadas: number; abiertas: number; vencidas: number }[];
+  horarios: { nombre: string; entrada: string | null; salida: string | null; tiempo: string | null; fueraDeRango: boolean }[];
+  texto: string;
+}
+
 export interface ApiCliente {
   id: string;
   nombre: string;
@@ -149,7 +186,11 @@ export interface ApiCliente {
   clienteDesde: string;
   responsableId: string | null;
   revisorId: string | null;
-  honorariosMensuales: number;
+  responsableNombre: string | null;
+  revisorNombre: string | null;
+  retiro: { en: string; motivo: string; por: string | null } | null;
+  acceso: boolean;
+  honorariosMensuales: number | null;
   estadoCartera: "al_dia" | "en_mora";
   notas: string;
   obligaciones: ApiObligacion[];
@@ -195,6 +236,17 @@ export async function requestFormData<T>(path: string, formData: FormData): Prom
     throw new ApiError((data && data.error) || "No se pudo conectar con el servidor.");
   }
   return data as T;
+}
+
+/** Descarga un archivo que arma el servidor (requiere la sesión, por eso no es un enlace). */
+export async function requestBlob(path: string): Promise<Blob> {
+  const token = getToken();
+  const res = await fetch(`${API_BASE}${path}`, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
+  if (!res.ok) {
+    const data = await res.json().catch(() => null);
+    throw new ApiError((data && data.error) || "No se pudo descargar.");
+  }
+  return res.blob();
 }
 
 export interface DatosRegistro {
@@ -301,9 +353,58 @@ export const api = {
   },
 
   /** Reasigna el responsable de un cliente (repartir carga de trabajo). */
-  /** Cuentas autorizadas: corrigen los datos básicos de un cliente. */
-  editarDatosCliente(id: string, datos: DatosCliente) {
-    return request<{ datos: DatosCliente & { id: string } }>(`/api/clientes/${id}/datos`, { method: "PATCH", body: JSON.stringify(datos) });
+  /** Corrige la ficha de un cliente; el servidor decide qué campos puede cambiar cada cuenta. */
+  editarDatosCliente(id: string, datos: CamposFicha) {
+    return request<{ cliente: ApiCliente }>(`/api/clientes/${id}/datos`, { method: "PATCH", body: JSON.stringify(datos) });
+  },
+
+  /** Solo gerencia. */
+  crearCliente(datos: CamposFicha) {
+    return request<{ cliente: ApiCliente }>("/api/clientes", { method: "POST", body: JSON.stringify(datos) });
+  },
+
+  retirarCliente(id: string, motivo: string) {
+    return request<{ cliente: ApiCliente }>(`/api/clientes/${id}/retiro`, { method: "POST", body: JSON.stringify({ motivo }) });
+  },
+
+  reactivarCliente(id: string) {
+    return request<{ cliente: ApiCliente }>(`/api/clientes/${id}/reactivar`, { method: "POST" });
+  },
+
+  crearObligaciones(clienteId: string, datos: { tipo: string; obligacion: string; fechas: string[] }) {
+    return request<{ obligaciones: ApiObligacion[] }>(`/api/clientes/${clienteId}/obligaciones`, { method: "POST", body: JSON.stringify(datos) });
+  },
+
+  editarObligacion(id: string, datos: { tipo: string; obligacion: string; vencimiento: string; motivo: string }) {
+    return request<{ obligacion: ApiObligacion }>(`/api/obligaciones/${id}/datos`, { method: "PATCH", body: JSON.stringify(datos) });
+  },
+
+  anularObligacion(id: string, motivo: string) {
+    return request<{ obligacion: ApiObligacion }>(`/api/obligaciones/${id}/anular`, { method: "POST", body: JSON.stringify({ motivo }) });
+  },
+
+  restaurarObligacion(id: string) {
+    return request<{ obligacion: ApiObligacion }>(`/api/obligaciones/${id}/restaurar`, { method: "POST" });
+  },
+
+  obligacionesAnuladas(clienteId: string) {
+    return request<{ obligaciones: (ApiObligacion & { anulada: { en: string; por: string | null; motivo: string } })[] }>(
+      `/api/clientes/${clienteId}/obligaciones-anuladas`
+    );
+  },
+
+  historialObligacion(id: string) {
+    return request<{ eventos: { id: string; accion: string; detalle: string; persona: string | null; creadoEn: string }[] }>(
+      `/api/obligaciones/${id}/historial`
+    );
+  },
+
+  importarObligaciones(datos: { filas: FilaObligacion[]; desde: string; aplicar: boolean }) {
+    return request<ResultadoImportarObligaciones>("/api/obligaciones-importar", { method: "POST", body: JSON.stringify(datos) });
+  },
+
+  resumenDiario(fecha: string) {
+    return request<ResumenDiario>(`/api/resumen-diario?fecha=${fecha}`);
   },
 
   reasignarCliente(id: string, responsableId: number | null) {

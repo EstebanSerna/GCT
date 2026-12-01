@@ -9,7 +9,7 @@ import { ErrorContable } from "./comun.mjs";
 const esGerenteOMas = (e) => e.rol === "gerente" || e.rol === "super_admin";
 
 const SELECT_EMPRESA = `
-  SELECT c.id, c.nombre, c.nit, c.responsable_id, c.revisor_id,
+  SELECT c.id, c.nombre, c.nit, c.responsable_id, c.revisor_id, c.retirado_en,
          er.coordinador_id AS responsable_coordinador_id,
          ev.coordinador_id AS revisor_coordinador_id
   FROM clientes c
@@ -18,6 +18,8 @@ const SELECT_EMPRESA = `
 
 export function puedeAcceder(employee, fila) {
   if (esGerenteOMas(employee)) return true;
+  // Un cliente retirado solo lo consulta gerencia.
+  if (fila.retirado_en) return false;
   if (fila.responsable_id === employee.id || fila.revisor_id === employee.id) return true;
   return (
     employee.rol === "lider_equipo" &&
@@ -50,6 +52,7 @@ export async function listarEmpresas(req, res) {
       id: String(r.id),
       nombre: r.nombre,
       nit: r.nit ?? "",
+      retirado: Boolean(r.retirado_en),
       cuentas: cuentas.get(r.id)?.cuentas ?? 0,
       borradores: comprobantes.get(r.id)?.borradores ?? 0,
       porRevisar: comprobantes.get(r.id)?.por_revisar ?? 0,

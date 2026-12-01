@@ -7,18 +7,7 @@ import { MensajeDelDia } from "../components/MensajeDelDia";
 import { MENSAJES_LIDER_EQUIPO, mensajeDelDia } from "../data/mensajes";
 import { api, ApiError, type ApiEmpleado } from "../lib/api";
 import { formatoNombre } from "../lib/texto";
-import { diasEntreFechas } from "../lib/obligaciones";
-import type { Cliente } from "../data/seed";
-
-function riesgoDe(c: Cliente, hoy: Date): "verde" | "amber" | "rojo" {
-  const pendientes = c.obligaciones.filter((o) => o.estado === "pendiente").sort((a, b) => a.vencimiento.localeCompare(b.vencimiento));
-  const proxima = pendientes[0];
-  if (!proxima) return "verde";
-  const dias = diasEntreFechas(hoy, proxima.vencimiento);
-  if (dias <= 3) return "rojo";
-  if (dias <= 7) return "amber";
-  return "verde";
-}
+import { riesgoDe } from "../lib/riesgo";
 
 export default function EquipoDashboard() {
   const { clientes, reasignarResponsable } = useApp();
@@ -61,7 +50,8 @@ export default function EquipoDashboard() {
 
   const totalEnRiesgo = porPersona.reduce((n, p) => n + p.enRiesgo, 0);
   const totalPorRevisar = porPersona.reduce((n, p) => n + p.porRevisar, 0);
-  const totalAlDia = clientesEquipo.length - totalEnRiesgo - totalPorRevisar;
+  const sinCalendario = clientesEquipo.filter((c) => riesgoDe(c, hoy) === "sin").length;
+  const totalAlDia = clientesEquipo.length - totalEnRiesgo - totalPorRevisar - sinCalendario;
 
   async function reasignar(clienteId: string, nuevoResponsableId: number) {
     setOcupado(clienteId);
@@ -102,6 +92,11 @@ export default function EquipoDashboard() {
             <p className="text-xs text-folio-green">Al día</p>
           </div>
         </div>
+        {sinCalendario > 0 && (
+          <p className="mt-2 text-xs text-folio-amber">
+            {sinCalendario} cliente{sinCalendario === 1 ? "" : "s"} sin vencimientos cargados: agrégalos en su ficha.
+          </p>
+        )}
       </section>
 
       {/* Cumplimiento por persona */}

@@ -55,7 +55,13 @@ export interface Cliente {
   clienteDesde: string; // ISO yyyy-mm-dd — aniversario como cliente de GCT
   responsableId: string | null; // id del empleado que digita la info del cliente (normalmente auxiliar)
   revisorId: string | null; // id del empleado que revisa esa info (normalmente contador)
-  honorariosMensuales: number; // COP
+  responsableNombre?: string | null;
+  revisorNombre?: string | null;
+  /** Con datos si el cliente fue retirado. */
+  retiro?: { en: string; motivo: string; por: string | null } | null;
+  /** La cuenta lleva este cliente (o es gerencia). */
+  acceso?: boolean;
+  honorariosMensuales: number | null; // COP; null si la cuenta no puede verlos
   estadoCartera: EstadoCartera;
   notas: string; // preferencias y detalles personales, para un trato cercano
   obligaciones: Obligacion[];

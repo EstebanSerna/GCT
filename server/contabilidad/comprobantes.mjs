@@ -2,6 +2,7 @@
 // Lo contabilizado no se edita ni se borra: se reversa con un comprobante nuevo.
 import { getPool, conTransaccion } from "../db.mjs";
 import { subirArchivo, urlDescarga } from "../storage.mjs";
+import { conservarSoportes } from "../documentos.mjs";
 import { exigirAprobador, registrarEvento } from "./acceso.mjs";
 import { cargarCuentas } from "./catalogos.mjs";
 import { ErrorContable, MAX_CENTAVOS, aCentavos, aDecimal, fechaValida, revisarLineas, texto } from "./comun.mjs";
@@ -365,6 +366,7 @@ export async function accionComprobante(req, res) {
       const { rows } = await tx.query("SELECT 1 FROM documentos WHERE comprobante_id = $1 LIMIT 1", [id]);
       if (rows[0]) exigirAprobador(req);
       await registrarEvento(tx, req.empresa.id, null, req.employee.id, "borrador_descartado", `${actual.tipo} ${actual.fecha_txt}: ${actual.descripcion}`);
+      await conservarSoportes(tx, [id], `Soporte de un borrador descartado: ${actual.descripcion}`.slice(0, 300));
       await tx.query("DELETE FROM contab_comprobantes WHERE id = $1", [id]);
       return null;
     }

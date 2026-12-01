@@ -2,6 +2,7 @@
 import { useState, type FormEvent } from "react";
 import { contabilidad, descargarTabla, pesos, saldo, type Auxiliar, type Balance, type Diario, type LineaMovimiento, mensajeDe } from "../../lib/contabilidad";
 import { descargarExcel } from "../../lib/excel";
+import { guardarOriginal } from "../../lib/documentos";
 import { balancePorNit, formatoNit, movimientoPorComprobante } from "../../lib/informes";
 import { hoyISO } from "../../lib/tareas";
 import type { DatosContables } from "./Empresa";
@@ -75,11 +76,17 @@ export default function Libros({ empresaId, cuentas, terceros, nombreEmpresa, ni
 
   const archivo = (nombre: string) => `${nombre}-${nombreEmpresa.replace(/[^\p{L}\p{N}]+/gu, "-")}-${desde}-a-${hasta}.csv`;
 
+  /** Cada informe que se descarga deja copia en el archivo del cliente. */
+  const archivar = async (informe: File) => {
+    const copia = await guardarOriginal(empresaId, informe, "informe", [desde, hasta].filter(Boolean), "Libros");
+    if (copia.error) setError(copia.texto);
+  };
+
   async function excelPorNit() {
     setError(null);
     try {
       const datos = await contabilidad.balance(empresaId, { desde, hasta, porTercero: "1" });
-      await descargarExcel(balancePorNit(datos, encabezado), archivo("balance-por-nit").replace(/csv$/, "xlsx"));
+      await archivar(await descargarExcel(balancePorNit(datos, encabezado), archivo("balance-por-nit").replace(/csv$/, "xlsx")));
     } catch (err) {
       setError(mensajeDe(err));
     }
@@ -88,17 +95,17 @@ export default function Libros({ empresaId, cuentas, terceros, nombreEmpresa, ni
   function descargar() {
     if (!resultado) return;
     if (resultado.libro === "movimiento") {
-      descargarExcel(movimientoPorComprobante(resultado.datos.lineas, resultado.datos.hasta, encabezado), archivo("movimiento").replace(/csv$/, "xlsx")).catch((e) =>
-        setError(mensajeDe(e))
-      );
+      descargarExcel(movimientoPorComprobante(resultado.datos.lineas, resultado.datos.hasta, encabezado), archivo("movimiento").replace(/csv$/, "xlsx"))
+        .then(archivar)
+        .catch((e) => setError(mensajeDe(e)));
     } else if (resultado.libro === "balance") {
       const filas = resultado.datos.filas.flatMap((f) => [
         [f.codigo, f.nombre, "", "", f.saldoAnterior, f.debitos, f.creditos, f.saldoFinal],
         ...f.terceros.map((t) => [f.codigo, f.nombre, t.documento, t.nombre, t.saldoAnterior, t.debitos, t.creditos, t.saldoFinal]),
       ]);
-      descargarTabla(["Código", "Cuenta", "NIT", "Tercero", "Saldo anterior", "Débitos", "Créditos", "Saldo final"], filas, archivo("balance"));
+      void archivar(descargarTabla(["Código", "Cuenta", "NIT", "Tercero", "Saldo anterior", "Débitos", "Créditos", "Saldo final"], filas, archivo("balance")));
     } else {
-      descargarTabla(
+      const informe = descargarTabla(
         ["Fecha", "Comprobante", "Origen", "Código", "Cuenta", "NIT", "Tercero", "Detalle", "Documento", "Débito", "Crédito", ...(resultado.libro === "auxiliar" ? ["Saldo"] : [])],
         resultado.datos.movimientos.map((m) => [
           m.fecha, m.comprobante, m.referencia, m.codigo, m.cuentaNombre, m.terceroDocumento, m.terceroNombre, m.descripcion, m.documentoRef, m.debito, m.credito,
@@ -106,6 +113,7 @@ export default function Libros({ empresaId, cuentas, terceros, nombreEmpresa, ni
         ]),
         archivo(resultado.libro)
       );
+      void archivar(informe);
     }
   }
 

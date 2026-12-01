@@ -1,5 +1,5 @@
 import { getPool } from "./db.mjs";
-import { borrarArchivo, subirArchivo, urlDescarga } from "./storage.mjs";
+import { subirArchivo, urlDescarga } from "./storage.mjs";
 
 const ESTADOS = ["pendiente", "recibida", "en_progreso", "completada", "cancelada"];
 // Quien solo es la persona asignada puede avanzar su tarea, pero no cancelarla.
@@ -86,7 +86,7 @@ async function archivosDe(db, ids) {
   const { rows } = await db.query(
     `SELECT d.id, d.tarea_id, d.nombre_archivo, d.tamano_bytes, d.subido_por, d.subido_en, e.nombre AS subido_por_nombre
      FROM documentos d LEFT JOIN employees e ON e.id = d.subido_por
-     WHERE d.tarea_id = ANY($1::int[]) ORDER BY d.subido_en, d.id`,
+     WHERE d.tarea_id = ANY($1::int[]) AND d.archivado_en IS NULL ORDER BY d.subido_en, d.id`,
     [ids]
   );
   for (const r of rows) {
@@ -209,7 +209,7 @@ export async function crearHandler(req, res) {
   }
 
   const db = getPool();
-  const { rows: clientes } = await db.query("SELECT id FROM clientes WHERE id = $1", [Number(clienteId)]);
+  const { rows: clientes } = await db.query("SELECT id FROM clientes WHERE id = $1 AND retirado_en IS NULL", [Number(clienteId)]);
   if (!clientes[0]) {
     res.status(404).json({ error: "Cliente no encontrado." });
     return;
@@ -420,7 +420,7 @@ async function tareaVisible(req, res, db) {
 }
 
 async function archivoDeTarea(db, tareaId, archivoId) {
-  const { rows } = await db.query("SELECT * FROM documentos WHERE id = $1 AND tarea_id = $2", [Number(archivoId) || 0, tareaId]);
+  const { rows } = await db.query("SELECT * FROM documentos WHERE id = $1 AND tarea_id = $2 AND archivado_en IS NULL", [Number(archivoId) || 0, tareaId]);
   return rows[0] ?? null;
 }
 
@@ -444,7 +444,7 @@ export async function subirArchivoHandler(req, res) {
     res.status(400).json({ error: "Ese tipo de archivo no se admite. Usa PDF, imagen, Excel, Word, PowerPoint, CSV, XML, texto o ZIP." });
     return;
   }
-  const { rows: cuantos } = await db.query("SELECT COUNT(*)::int AS n FROM documentos WHERE tarea_id = $1", [tarea.id]);
+  const { rows: cuantos } = await db.query("SELECT COUNT(*)::int AS n FROM documentos WHERE tarea_id = $1 AND archivado_en IS NULL", [tarea.id]);
   if (cuantos[0].n >= MAX_ARCHIVOS) {
     res.status(409).json({ error: `Una tarea admite hasta ${MAX_ARCHIVOS} archivos.` });
     return;
@@ -488,9 +488,8 @@ export async function quitarArchivoHandler(req, res) {
     res.status(403).json({ error: "Solo puede quitarlo quien lo subió o quien asignó la tarea." });
     return;
   }
-  await db.query("DELETE FROM documentos WHERE id = $1", [doc.id]);
-  // Si el almacenamiento falla, el archivo ya no se muestra; se deja registrado.
-  await borrarArchivo(doc.storage_key).catch((err) => console.error("[tareas] no se pudo borrar del almacenamiento:", err.message));
+  // Sale de la tarea, pero se conserva entre los documentos archivados del cliente.
+  await db.query("UPDATE documentos SET archivado_en = now(), archivado_por = $2 WHERE id = $1", [doc.id, req.employee.id]);
   await registrarEvento(db, tarea.id, req.employee.id, "archivo_quitado", doc.nombre_archivo);
   await db.query("UPDATE tareas SET updated_at = now() WHERE id = $1", [tarea.id]);
   res.json({ tarea: await tareaCompleta(db, tarea.id, req.employee) });

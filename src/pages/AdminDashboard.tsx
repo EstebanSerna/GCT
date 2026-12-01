@@ -4,32 +4,16 @@ import { formatoNombre } from "../lib/texto";
 import { Stamp } from "../components/Stamp";
 import { MensajeDelDia } from "../components/MensajeDelDia";
 import { MENSAJES_GERENTE, mensajeDelDia } from "../data/mensajes";
-import type { Cliente } from "../data/seed";
 import { diasEntreFechas, etiquetaTiempo } from "../lib/obligaciones";
+import { proximaPendiente, riesgoDe } from "../lib/riesgo";
+import { ResumenDiario } from "../components/ResumenDiario";
 import { estaAbierta, estaVencida, hoyISO } from "../lib/tareas";
-
-function proximaPendiente(c: Cliente) {
-  return [...c.obligaciones]
-    .filter((o) => o.estado === "pendiente")
-    .sort((a, b) => a.vencimiento.localeCompare(b.vencimiento))[0];
-}
-
-function riesgoDe(c: Cliente, hoyDate: Date): "verde" | "amber" | "rojo" {
-  const proxima = proximaPendiente(c);
-  if (!proxima) return "verde";
-  const dias = diasEntreFechas(hoyDate, proxima.vencimiento);
-  if (dias <= 3) return "rojo";
-  if (dias <= 7) return "amber";
-  return "verde";
-}
 
 export default function AdminDashboard() {
   const { clientes, tareas } = useApp();
 
   const hoyTexto = hoyISO();
   const abiertas = tareas.filter(estaAbierta);
-  const vencidas = abiertas.filter((t) => estaVencida(t, hoyTexto));
-  const completadas = tareas.filter((t) => t.estado === "completada");
   // Carga de trabajo: tareas abiertas por persona (las sin asignar quedan juntas).
   const cargaPorPersona = Array.from(
     abiertas
@@ -49,6 +33,7 @@ export default function AdminDashboard() {
   const rojos = conRiesgo.filter((x) => x.riesgo === "rojo");
   const ambar = conRiesgo.filter((x) => x.riesgo === "amber");
   const verdes = conRiesgo.filter((x) => x.riesgo === "verde");
+  const sinCalendario = conRiesgo.filter((x) => x.riesgo === "sin");
 
   const hoy = hoyDate.toLocaleDateString("es-CO", { day: "numeric", month: "long" });
 
@@ -65,9 +50,9 @@ export default function AdminDashboard() {
       <section className="mt-9">
         <h2 className="font-display text-lg font-semibold text-ink">Semáforo de riesgo por cliente</h2>
         <p className="mt-1 text-sm text-ash">
-          Cruce entre días para el próximo vencimiento y documentos pendientes de recibir.
+          Según los días que faltan para el próximo vencimiento pendiente.
         </p>
-        <div className="mt-4 grid grid-cols-3 gap-2 sm:gap-3">
+        <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4 sm:gap-3">
           <div className="rounded-lg border border-folio-red/30 bg-folio-red/5 p-3 sm:p-4">
             <p className="font-mono text-xl font-semibold text-folio-red sm:text-2xl">{rojos.length}</p>
             <p className="text-xs text-folio-red">En riesgo</p>
@@ -80,6 +65,10 @@ export default function AdminDashboard() {
             <p className="font-mono text-xl font-semibold text-folio-green sm:text-2xl">{verdes.length}</p>
             <p className="text-xs text-folio-green">Al día</p>
           </div>
+          <div className="rounded-lg border border-ash-light/50 bg-white/50 p-3 sm:p-4">
+            <p className="font-mono text-xl font-semibold text-ash sm:text-2xl">{sinCalendario.length}</p>
+            <p className="text-xs text-ash">Sin calendario</p>
+          </div>
         </div>
 
         <div className="mt-4 flex flex-col gap-2">
@@ -88,23 +77,24 @@ export default function AdminDashboard() {
               Todavía no hay clientes cargados.
             </p>
           ) : (
-            [...rojos, ...ambar, ...verdes].map(({ cliente, riesgo }) => {
+            [...rojos, ...ambar, ...sinCalendario, ...verdes].map(({ cliente, riesgo }) => {
               const proxima = proximaPendiente(cliente);
               return (
-                <div
+                <Link
                   key={cliente.id}
-                  className="flex items-center justify-between gap-3 rounded-lg border border-ink/10 bg-white/60 px-4 py-3"
+                  to={`/clientes/${cliente.id}`}
+                  className="flex items-center justify-between gap-3 rounded-lg border border-ink/10 bg-white/60 px-4 py-3 hover:border-magenta/40"
                 >
                   <div className="min-w-0">
                     <p className="truncate text-sm font-medium text-ink">{cliente.nombre}</p>
                     <p className="truncate text-xs text-ash">
                       {proxima
                         ? `${proxima.tipo} · ${etiquetaTiempo(diasEntreFechas(hoyDate, proxima.vencimiento))}`
-                        : "Sin obligaciones pendientes"}
+                        : "Sin vencimientos pendientes cargados"}
                     </p>
                   </div>
                   <Stamp estado={riesgo} compact />
-                </div>
+                </Link>
               );
             })
           )}
@@ -148,20 +138,7 @@ export default function AdminDashboard() {
         </div>
       </section>
 
-      {/* Resumen WhatsApp */}
-      <section className="mt-10 mb-6">
-        <h2 className="font-display text-lg font-semibold text-ink">Resumen que llega a tu WhatsApp</h2>
-        <p className="mt-1 text-sm text-ash">Se envía automáticamente al cierre del día.</p>
-        <div className="mt-4 max-w-sm rounded-2xl rounded-tl-sm bg-[#DCF8C6] p-4 font-body text-[13px] leading-relaxed text-ink shadow-sm">
-          <p className="font-semibold">📋 Resumen del día — {hoy}</p>
-          <p className="mt-2">✅ {completadas.length} tareas completadas</p>
-          <p>
-            ⏳ {abiertas.length} tareas siguen abiertas ({vencidas.length} vencidas)
-          </p>
-          <p className="mt-2">🔴 {rojos.length} clientes en riesgo: {rojos.map((r) => r.cliente.nombre).join(", ") || "ninguno"}</p>
-          <p className="mt-2 text-[11px] text-ink/50">Enviado por el portal · {new Date().toLocaleTimeString("es-CO", { hour: "numeric", minute: "2-digit" })}</p>
-        </div>
-      </section>
+      <ResumenDiario />
     </div>
   );
 }

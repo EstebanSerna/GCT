@@ -13,11 +13,13 @@ import Libros from "./Libros";
 import Importar from "./Importar";
 import { TenerPresente } from "../../components/AvisosNotas";
 import { NotasCliente } from "../../components/NotasCliente";
+import { DocumentosCliente } from "../../components/DocumentosCliente";
 import { Aviso, Cargando } from "./ui";
 
 const SECCIONES = [
   { id: "dian", titulo: "Token DIAN" },
   { id: "notas", titulo: "Notas" },
+  { id: "documentos", titulo: "Documentos" },
   { id: "facturas", titulo: "Facturas" },
   { id: "comprobantes", titulo: "Comprobantes" },
   { id: "libros", titulo: "Libros" },
@@ -106,6 +108,8 @@ function Contenido({ clienteId, seccion }: { clienteId: string; seccion: string 
           <div className="mt-6">
             {seccion === "notas" ? (
               <NotasCliente clienteId={clienteId} />
+            ) : seccion === "documentos" ? (
+              <DocumentosCliente clienteId={clienteId} />
             ) : seccion === "libros" ? (
               <Libros {...datos} nombreEmpresa={empresa.nombre} nitEmpresa={empresa.nit} />
             ) : seccion === "cuentas" ? (

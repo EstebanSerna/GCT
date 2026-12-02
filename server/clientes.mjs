@@ -463,10 +463,11 @@ function cambiarRetiro(retirar) {
 export const retirarClienteHandler = cambiarRetiro(true);
 export const reactivarClienteHandler = cambiarRetiro(false);
 
-/** PATCH /api/clientes/:id — reasigna el responsable (para repartir carga de
- * trabajo). Gerencia: a cualquier persona. Líder de equipo: solo entre las
- * personas que coordina (y ella misma), y solo para clientes que ya son suyos
- * o de su equipo. */
+/**
+ * PATCH /api/clientes/:id — asigna responsable (digita) y/o revisor.
+ * Gerencia: a cualquier persona del equipo. Líder de equipo: en cualquier
+ * cliente activo, pero solo a sí misma o a las personas que coordina.
+ */
 export async function actualizarClienteHandler(req, res) {
   const id = Number(req.params.id);
   if (!Number.isInteger(id)) {
@@ -474,12 +475,20 @@ export async function actualizarClienteHandler(req, res) {
     return;
   }
 
-  const { responsableId } = req.body ?? {};
-  if (responsableId !== null && !Number.isInteger(Number(responsableId))) {
-    res.status(400).json({ error: "responsableId inválido." });
+  const cambios = [];
+  for (const [clave, columna] of [["responsableId", "responsable_id"], ["revisorId", "revisor_id"]]) {
+    const valor = req.body?.[clave];
+    if (valor === undefined) continue;
+    if (valor !== null && !Number.isInteger(Number(valor))) {
+      res.status(400).json({ error: `${clave} inválido.` });
+      return;
+    }
+    cambios.push({ clave, columna, valor: valor === null ? null : Number(valor) });
+  }
+  if (!cambios.length) {
+    res.status(400).json({ error: "Escoge a quién se asigna." });
     return;
   }
-  const nuevoResponsableId = responsableId === null ? null : Number(responsableId);
 
   const db = getPool();
   const cliente = await clientePorId(db, id);
@@ -487,27 +496,32 @@ export async function actualizarClienteHandler(req, res) {
     res.status(404).json({ error: "Cliente no encontrado." });
     return;
   }
-
-  const esSuyo =
-    esGerencia(req.employee) ||
-    (!cliente.retirado_en && (cliente.responsable_id === req.employee.id || cliente.responsable_coordinador_id === req.employee.id));
-  if (!esSuyo) {
-    res.status(403).json({ error: "No tienes permisos para reasignar este cliente." });
+  if (cliente.retirado_en && !esGerencia(req.employee)) {
+    res.status(404).json({ error: "Cliente no encontrado." });
     return;
   }
 
-  // Una líder de equipo solo puede mover el cliente a alguien de su propio
-  // equipo (o a sí misma) — no puede regalarle un cliente a otro equipo.
-  if (req.employee.rol === "lider_equipo" && nuevoResponsableId !== null && nuevoResponsableId !== req.employee.id) {
-    const { rows: destino } = await db.query("SELECT coordinador_id FROM employees WHERE id = $1", [nuevoResponsableId]);
-    if (!destino[0] || destino[0].coordinador_id !== req.employee.id) {
+  // Solo personas activas del equipo; una líder reparte entre ella y su gente.
+  for (const { valor } of cambios) {
+    if (valor === null) continue;
+    const { rows } = await db.query("SELECT coordinador_id FROM employees WHERE id = $1 AND activo = true AND rol IS NOT NULL AND rol <> 'super_admin'", [valor]);
+    if (!rows[0]) {
+      res.status(400).json({ error: "Esa persona no está activa en el equipo." });
+      return;
+    }
+    if (!esGerencia(req.employee) && valor !== req.employee.id && rows[0].coordinador_id !== req.employee.id) {
       res.status(403).json({ error: "Solo puedes asignar clientes a personas de tu propio equipo." });
       return;
     }
   }
 
-  await db.query("UPDATE clientes SET responsable_id = $1 WHERE id = $2", [nuevoResponsableId, id]);
-  await registrarCambio(db, id, req.employee.id, "responsable_id", cliente.responsable_id, nuevoResponsableId);
+  await conTransaccion(async (tx) => {
+    for (const { columna, valor } of cambios) {
+      // "columna" sale de la lista fija de arriba, nunca de lo que envía el navegador.
+      await tx.query(`UPDATE clientes SET ${columna} = $1 WHERE id = $2`, [valor, id]);
+      await registrarCambio(tx, id, req.employee.id, columna, cliente[columna], valor);
+    }
+  });
 
   res.json({ cliente: { ...publicCliente(await clientePorId(db, id), req.employee), obligaciones: [] } });
 }

@@ -1,7 +1,7 @@
 // Quién puede entrar a la contabilidad de cada cliente.
 // - Gerente y super admin: todos los clientes.
 // - Responsable (digita) y revisor del cliente: ese cliente.
-// - Líder de equipo: además, los clientes de las personas que coordina.
+// - Líder de equipo: todos los clientes activos, para repartirlos entre su equipo.
 // Contabilizar, reversar y cambiar el plan de cuentas exige no ser auxiliar.
 import { getPool } from "../db.mjs";
 import { ErrorContable } from "./comun.mjs";
@@ -20,11 +20,8 @@ export function puedeAcceder(employee, fila) {
   if (esGerenteOMas(employee)) return true;
   // Un cliente retirado solo lo consulta gerencia.
   if (fila.retirado_en) return false;
-  if (fila.responsable_id === employee.id || fila.revisor_id === employee.id) return true;
-  return (
-    employee.rol === "lider_equipo" &&
-    (fila.responsable_coordinador_id === employee.id || fila.revisor_coordinador_id === employee.id)
-  );
+  if (employee.rol === "lider_equipo") return true;
+  return fila.responsable_id === employee.id || fila.revisor_id === employee.id;
 }
 
 export const puedeAprobar = (employee) => employee.rol !== "auxiliar";

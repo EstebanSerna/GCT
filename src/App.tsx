@@ -18,6 +18,7 @@ import Calendario from "./pages/Calendario";
 import EquipoDashboard from "./pages/EquipoDashboard";
 import Tareas from "./pages/Tareas";
 import Alertas from "./pages/Alertas";
+import Asignaciones from "./pages/Asignaciones";
 import PortalClienteLogin from "./pages/PortalClienteLogin";
 import PortalClienteInicio from "./pages/PortalClienteInicio";
 import Privacidad from "./pages/Privacidad";
@@ -61,6 +62,7 @@ function Rutas() {
       <Route path="/clientes/:id" element={<Protegida><Clientes /></Protegida>} />
       <Route path="/calendario" element={<Protegida><Calendario /></Protegida>} />
       <Route path="/alertas" element={<Protegida><Alertas /></Protegida>} />
+      <Route path="/asignaciones" element={<Protegida roles={["gerente", "super_admin", "lider_equipo"]}><Asignaciones /></Protegida>} />
       <Route path="/contabilidad" element={<Protegida><ContabilidadEmpresas /></Protegida>} />
       {/* El token se sube dentro de cada cliente. */}
       <Route path="/contabilidad/preliminar" element={<Navigate to="/contabilidad" replace />} />

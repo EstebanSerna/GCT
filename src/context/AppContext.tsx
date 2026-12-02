@@ -77,6 +77,8 @@ interface AppState {
    * presentado/pagado exige el soporte, ver subirSoporteObligacion. */
   actualizarEstadoObligacion: (obligacionId: string, estado: "pendiente") => Promise<{ ok: boolean; error?: string }>;
   reasignarResponsable: (clienteId: string, responsableId: number | null) => Promise<{ ok: boolean; error?: string }>;
+  /** Asigna responsable y/o revisor de un cliente. */
+  asignarCliente: (clienteId: string, asignacion: { responsableId?: number | null; revisorId?: number | null }) => Promise<{ ok: boolean; error?: string }>;
   editarDatosCliente: (clienteId: string, datos: CamposFicha) => Promise<{ ok: boolean; error?: string }>;
   subirSoporteObligacion: (
     obligacionId: string,
@@ -318,6 +320,24 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }
   }
 
+  async function asignarCliente(clienteId: string, asignacion: { responsableId?: number | null; revisorId?: number | null }) {
+    try {
+      const { cliente } = await api.asignarCliente(clienteId, asignacion);
+      const nuevo = aCliente({ ...cliente, obligaciones: [] });
+      // Solo cambian las asignaciones: sus obligaciones y el resto siguen como estaban.
+      setClientes((prev) =>
+        prev.map((c) =>
+          c.id === clienteId
+            ? { ...c, responsableId: nuevo.responsableId, responsableNombre: nuevo.responsableNombre, revisorId: nuevo.revisorId, revisorNombre: nuevo.revisorNombre }
+            : c
+        )
+      );
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : "No se pudo asignar." };
+    }
+  }
+
   function conNota(nota: Nota) {
     // Las archivadas salen de la lista principal; las demás se reemplazan o se agregan.
     setNotas((prev) => [...(nota.archivada ? [] : [nota]), ...prev.filter((n) => n.id !== nota.id)]);
@@ -410,6 +430,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         actualizarEstadoObligacion,
         subirSoporteObligacion,
         reasignarResponsable,
+        asignarCliente,
         editarDatosCliente,
         tareas,
         crearTarea,

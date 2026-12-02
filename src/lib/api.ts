@@ -414,6 +414,11 @@ export const api = {
     });
   },
 
+  /** Asigna responsable y/o revisor (gerencia: a cualquiera; líder: a su equipo). */
+  asignarCliente(id: string, asignacion: { responsableId?: number | null; revisorId?: number | null }) {
+    return request<{ cliente: ApiCliente }>(`/api/clientes/${id}`, { method: "PATCH", body: JSON.stringify(asignacion) });
+  },
+
   /** Marca una obligación como presentada/pagada Y sube el soporte que lo respalda, en un solo paso. */
   subirSoporte(obligacionId: string, estado: "presentado" | "pagado", archivo: File) {
     const formData = new FormData();

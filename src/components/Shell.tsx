@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { ReactNode } from "react";
 import { NavLink, useNavigate } from "react-router-dom";
-import { Menu, X, Fingerprint, ShieldCheck, CalendarDays, Users, Eye, ListChecks, BookOpen, Bell } from "lucide-react";
+import { Menu, X, Fingerprint, ShieldCheck, CalendarDays, Users, Eye, ListChecks, BookOpen, Bell, UserCog } from "lucide-react";
 import { useApp } from "../context/AppContext";
 import logo from "../assets/logo-mark.png";
 import { RingMark } from "./Stamp";
@@ -106,6 +106,15 @@ export function Shell({ children }: { children: ReactNode }) {
         >
           <ListChecks size={14} /> {esGerenteOMas ? "Tareas del equipo" : "Asignar tareas"}
           {contador}
+        </NavLink>
+      )}
+      {(esGerenteOMas || esLiderEquipo) && (
+        <NavLink
+          to="/asignaciones"
+          onClick={() => setMenuAbierto(false)}
+          className={({ isActive }) => `${linkBase} ${isActive ? linkActive : linkIdle}`}
+        >
+          <UserCog size={14} /> Asignar clientes
         </NavLink>
       )}
       {esSuperAdmin && (

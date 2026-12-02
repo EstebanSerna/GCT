@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Maximize2, MessageCircle, MessageSquarePlus, Minimize2, X } from "lucide-react";
 import { useApp } from "../../context/AppContext";
-import { chatAbierto, refrescarChat, useChat } from "../../lib/chat";
+import { chatAbierto, chatSoloLectura, refrescarChat, useChat } from "../../lib/chat";
 import type { AvisoChat } from "../../lib/chat";
 import { Avatar } from "./Avatar";
 import { Hilo } from "./Hilo";
@@ -18,7 +18,7 @@ let contadorToast = 0;
 
 /** Burbuja flotante del chat: avisos en tiempo real, ventana pequeña y pantalla completa. */
 export function ChatFlotante() {
-  const { usuarioActual } = useApp();
+  const { usuarioActual, impersonando } = useApp();
   const chat = useChat();
   const [abierto, setAbierto] = useState(ventana.abierto);
   const [grande, setGrande] = useState(ventana.grande);
@@ -31,6 +31,10 @@ export function ChatFlotante() {
   const personas = useMemo(() => new Map(chat.personas.map((p) => [p.id, p])), [chat.personas]);
   const activa = chat.conversaciones.find((c) => c.id === activaId) ?? null;
   const puedeGrupo = ["gerente", "super_admin", "lider_equipo"].includes(usuarioActual!.rol);
+
+  useEffect(() => {
+    chatSoloLectura(impersonando);
+  }, [impersonando]);
 
   useEffect(() => {
     Object.assign(ventana, { abierto, grande, activaId, irA });
@@ -92,6 +96,7 @@ export function ChatFlotante() {
       alElegir={(id) => abrir(id)}
       alNuevo={() => setNuevo(true)}
       alIrAMensaje={abrir}
+      soloLectura={impersonando}
       acciones={botones}
     />
   );
@@ -104,9 +109,10 @@ export function ChatFlotante() {
     <>
       {abierto ? (
         <div
-          className={`fixed z-[55] flex overflow-hidden bg-white shadow-2xl ring-1 ring-ink/10 max-sm:inset-0 max-sm:h-dvh max-sm:w-full max-sm:rounded-none ${
+          className={`fixed z-[55] flex overflow-hidden bg-white shadow-2xl ring-1 ring-ink/10 max-sm:inset-0 max-sm:w-full max-sm:rounded-none ${impersonando ? "max-sm:top-9 max-sm:h-[calc(100dvh-2.25rem)]" : "max-sm:h-dvh"} ${
             grande ? "inset-0 md:inset-5 md:rounded-2xl" : "bottom-5 right-5 h-[min(36rem,calc(100dvh-2.5rem))] w-96 rounded-2xl"
           }`}
+          style={grande && impersonando ? { top: 44 } : undefined}
           role="dialog"
           aria-label="Chat del equipo"
         >

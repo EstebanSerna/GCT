@@ -21,9 +21,11 @@ interface Props {
   alNuevo: () => void;
   alIrAMensaje: (conversacionId: number, mensajeId: number) => void;
   acciones?: ReactNode;
+  /** Modo auditoría: no se inician chats nuevos. */
+  soloLectura?: boolean;
 }
 
-export function ListaChats({ conversaciones, personas, enLinea, yoId, activaId, cargando, alElegir, alNuevo, alIrAMensaje, acciones }: Props) {
+export function ListaChats({ conversaciones, personas, enLinea, yoId, activaId, cargando, alElegir, alNuevo, alIrAMensaje, acciones, soloLectura = false }: Props) {
   const [q, setQ] = useState("");
   const [filtro, setFiltro] = useState<Filtro>("todos");
   const [encontrados, setEncontrados] = useState<ResultadoBusqueda[] | null>(null);
@@ -75,9 +77,9 @@ export function ListaChats({ conversaciones, personas, enLinea, yoId, activaId, 
             >
               {sonido ? <Volume2 size={18} /> : <VolumeX size={18} />}
             </button>
-            <button type="button" onClick={alNuevo} className="flex items-center gap-1.5 rounded-full bg-magenta p-2 text-white shadow hover:bg-magenta-deep" title="Nuevo mensaje o grupo" aria-label="Nuevo mensaje o grupo">
+            {!soloLectura && <button type="button" onClick={alNuevo} className="flex items-center gap-1.5 rounded-full bg-magenta p-2 text-white shadow hover:bg-magenta-deep" title="Nuevo mensaje o grupo" aria-label="Nuevo mensaje o grupo">
               <MessageSquarePlus size={18} />
-            </button>
+            </button>}
             {acciones}
           </div>
         </div>

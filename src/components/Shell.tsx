@@ -24,8 +24,8 @@ export function Shell({ children }: { children: ReactNode }) {
   const { usuarioActual, cerrarSesion, impersonando, salirDeImpersonacion, tareas, notas } = useApp();
   const navigate = useNavigate();
   const [menuAbierto, setMenuAbierto] = useState(false);
-  // El chat es privado: no funciona al entrar «como» otra persona.
-  const chat = useChat(!impersonando);
+  // Al entrar «como» otra persona, la administración ve su chat en solo lectura.
+  const chat = useChat();
 
   if (!usuarioActual) return <>{children}</>;
 
@@ -283,9 +283,8 @@ export function Shell({ children }: { children: ReactNode }) {
         {porHacer > 0 && <div className="h-20" aria-hidden />}
       </main>
       {/* La clave reinicia los avisos al cambiar de cuenta. */}
-      <AvisosTareas key={usuarioActual.id} chatSinLeer={chat.noLeidos} conChat={!impersonando} />
-      {/* El chat es privado: no existe al entrar «como» otra persona. */}
-      {!impersonando && <ChatFlotante key={`chat-${usuarioActual.id}`} />}
+      <AvisosTareas key={usuarioActual.id} chatSinLeer={impersonando ? 0 : chat.noLeidos} conChat />
+      <ChatFlotante key={`chat-${usuarioActual.id}`} />
     </div>
   );
 }

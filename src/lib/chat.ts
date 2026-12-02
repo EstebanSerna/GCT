@@ -151,6 +151,8 @@ let pantallaAbierta = false;
 let conversacionActiva: number | null = null;
 let primeraCarga = true;
 let personasAl = 0;
+let soloLectura = false;
+let cuentaDelEstado: string | null | undefined;
 
 const emitir = () => oyentes.forEach((o) => o());
 const poner = (cambios: Partial<EstadoChat>) => {
@@ -200,7 +202,7 @@ function tono() {
 
 /** Sonido y aviso del sistema cuando llega algo nuevo que no se está viendo. */
 function avisarNovedades(antes: ApiConversacion[], ahora: ApiConversacion[]) {
-  if (primeraCarga) return;
+  if (primeraCarga || soloLectura) return;
   const previo = new Map(antes.map((c) => [c.id, c.noLeidos]));
   const nuevas = ahora.filter((c) => !c.silenciada && c.noLeidos > (previo.get(c.id) ?? 0) && c.ultimoMensaje);
   const visibles = document.visibilityState === "visible";
@@ -237,7 +239,30 @@ export interface AvisoChat {
   texto: string;
 }
 
+/** Al entrar «como» otra persona (o volver) la cuenta cambia: no se mezclan las conversaciones. */
+function revisarCuenta() {
+  let token: string | null = null;
+  try {
+    token = localStorage.getItem("gct_token");
+  } catch {
+    /* sin almacenamiento */
+  }
+  if (cuentaDelEstado !== undefined && token !== cuentaDelEstado) {
+    primeraCarga = true;
+    personasAl = 0;
+    estado = { listo: false, conversaciones: [], noLeidos: 0, enLinea: [], personas: [] };
+    emitir();
+  }
+  cuentaDelEstado = token;
+}
+
+/** Modo auditoría: sin sonidos ni avisos de lo que le llega a otra persona. */
+export function chatSoloLectura(valor: boolean) {
+  soloLectura = valor;
+}
+
 export async function refrescarChat() {
+  revisarCuenta();
   try {
     const r = await chatApi.resumen();
     avisarNovedades(estado.conversaciones, r.conversaciones);

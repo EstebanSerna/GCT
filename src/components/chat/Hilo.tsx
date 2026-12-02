@@ -34,7 +34,7 @@ interface Props {
 }
 
 export function Hilo({ conv, personas, enLinea, irA, alVolver, compacto = false, acciones }: Props) {
-  const { usuarioActual } = useApp();
+  const { usuarioActual, impersonando } = useApp();
   const yoId = usuarioActual!.dbId!;
   const esGerencia = usuarioActual!.rol === "gerente" || usuarioActual!.rol === "super_admin";
   const puedeCrearTareas = esGerencia || usuarioActual!.rol === "lider_equipo";
@@ -102,13 +102,13 @@ export function Hilo({ conv, personas, enLinea, irA, alVolver, compacto = false,
   }, []);
 
   const marcarLeido = useCallback(() => {
-    if (document.visibilityState !== "visible" || !pegado.current || !alFinalRef.current) return;
+    if (impersonando || document.visibilityState !== "visible" || !pegado.current || !alFinalRef.current) return;
     const ultimo = [...mensajes].reverse().find((m) => m.id > 0);
     if (!ultimo || ultimo.id <= leidoHasta.current) return;
     leidoHasta.current = ultimo.id;
     ajustarConversacion(conv.id, { noLeidos: 0, menciones: 0, ultimoLeido: ultimo.id });
     chatApi.marcarLeido(conv.id, ultimo.id).catch(() => (leidoHasta.current = 0));
-  }, [mensajes, conv.id]);
+  }, [mensajes, conv.id, impersonando]);
 
   useEffect(() => {
     marcarLeido();
@@ -364,9 +364,9 @@ export function Hilo({ conv, personas, enLinea, irA, alVolver, compacto = false,
             <span className={`block truncate text-xs ${quienEscribe.length ? "text-magenta-deep" : "text-ash"}`}>{subtitulo}</span>
           </span>
         </button>
-        <button type="button" onClick={alternarSilencio} className="rounded-full p-2 text-ash hover:bg-paper" aria-label={conv.silenciada ? "Activar avisos" : "Silenciar"} title={conv.silenciada ? "Activar avisos de esta conversación" : "Silenciar esta conversación"}>
+        {!impersonando && <button type="button" onClick={alternarSilencio} className="rounded-full p-2 text-ash hover:bg-paper" aria-label={conv.silenciada ? "Activar avisos" : "Silenciar"} title={conv.silenciada ? "Activar avisos de esta conversación" : "Silenciar esta conversación"}>
           {conv.silenciada ? <BellOff size={18} /> : <Bell size={18} />}
-        </button>
+        </button>}
         {conv.tipo !== "directa" && <button type="button" onClick={() => setModal("info")} className="rounded-full p-2 text-ash hover:bg-paper" aria-label="Información del grupo" title="Quiénes están"><Info size={18} /></button>}
         {acciones}
       </header>
@@ -453,6 +453,11 @@ export function Hilo({ conv, personas, enLinea, irA, alVolver, compacto = false,
         </div>
       )}
 
+      {impersonando ? (
+        <div className="shrink-0 border-t border-ink/10 bg-paper px-4 py-3 text-center text-xs text-ash">
+          Estás viendo este chat como {usuarioActual!.nombre.split(" ")[0]}: es solo de lectura.
+        </div>
+      ) : (
       <Composer
         key={conv.id}
         conversacionId={conv.id}
@@ -472,6 +477,7 @@ export function Hilo({ conv, personas, enLinea, irA, alVolver, compacto = false,
         alCompartirCliente={() => setModal("cliente")}
         alNuevaTarea={() => { setTextoTarea(""); setModal("nueva"); }}
       />
+      )}
 
       {modal === "tarea" && <CompartirTarea alCerrar={() => setModal(null)} alElegir={(id) => compartir({ tareaId: id })} />}
       {modal === "cliente" && <CompartirCliente alCerrar={() => setModal(null)} alElegir={(id) => compartir({ clienteId: id })} />}
@@ -493,7 +499,7 @@ export function Hilo({ conv, personas, enLinea, irA, alVolver, compacto = false,
           conv={conv}
           personas={personas}
           enLinea={enLinea}
-          puedeSumar={esGerencia || conv.creadaPor === yoId}
+          puedeSumar={!impersonando && (esGerencia || conv.creadaPor === yoId)}
           alCerrar={() => setModal(null)}
           alSumar={async (ids) => {
             try {

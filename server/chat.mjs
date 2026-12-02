@@ -1,9 +1,11 @@
 // Chat interno del equipo: conversación de todos, grupos y mensajes directos,
 // con archivos, reacciones, respuestas, menciones y tarjetas de tareas y clientes.
 //
-// Privacidad: solo quien es parte de una conversación la puede leer. Nadie —ni
-// la gerencia ni la administración de la plataforma— lee los mensajes directos
-// de otras personas, y una sesión abierta «como» otra persona no entra al chat.
+// Privacidad: solo quien es parte de una conversación la puede leer. La gerencia
+// no lee los mensajes directos de otras personas. La única excepción es la
+// administración de la plataforma (super admin): al entrar «como» otra persona
+// desde su perfil ve el chat de esa persona, en modo solo lectura (no escribe,
+// no reacciona, no marca nada como leído y no aparece «en línea»).
 //
 // «Tiempo real» por consulta frecuente: cada cambio de un mensaje toma un número
 // de versión creciente y el navegador pide solo lo posterior al último que vio.
@@ -44,7 +46,12 @@ export async function prepararChat(req, res, next) {
     const db = getPool();
     const { rows } = await db.query("SELECT impersonada FROM sessions WHERE token = $1", [req.authToken]);
     if (rows[0]?.impersonada) {
-      res.status(403).json({ error: "El chat es privado: no está disponible al entrar como otra persona." });
+      if (req.method !== "GET") {
+        res.status(403).json({ error: "Estás viendo el chat de otra persona: es solo de lectura." });
+        return;
+      }
+      req.chatSoloLectura = true;
+      next();
       return;
     }
     presencia.set(req.employee.id, Date.now());

@@ -81,7 +81,7 @@ function ArchivoChat({ m }: { m: ApiMensajeChat }) {
 }
 
 function TarjetaDeTarea({ t, yoId }: { t: TarjetaTarea; yoId: number }) {
-  const { tareas, actualizarTarea, usuarioActual } = useApp();
+  const { tareas, actualizarTarea, usuarioActual, impersonando } = useApp();
   const [ocupada, setOcupada] = useState(false);
   // Si la tarea está entre las que ya se cargaron, se muestra su estado más reciente.
   const viva = t.id !== null ? tareas.find((x) => x.id === String(t.id)) : undefined;
@@ -92,7 +92,7 @@ function TarjetaDeTarea({ t, yoId }: { t: TarjetaTarea; yoId: number }) {
   const esMia = t.asignadoId === yoId;
   const vencida = !!fecha && estado !== "completada" && estado !== "cancelada" && fecha < hoyISO();
   const abrir = viva || t.puedeAbrir ? (usuarioActual?.rol ? (esMia ? rutaMisTareas(usuarioActual.rol) : "/tareas") : "/tareas") : null;
-  const siguiente = esMia && t.id !== null ? (estado === "pendiente" ? { a: "recibida" as const, texto: "Recibí la tarea" } : estado === "recibida" ? { a: "en_progreso" as const, texto: "Empezar" } : null) : null;
+  const siguiente = !impersonando && esMia && t.id !== null ? (estado === "pendiente" ? { a: "recibida" as const, texto: "Recibí la tarea" } : estado === "recibida" ? { a: "en_progreso" as const, texto: "Empezar" } : null) : null;
 
   async function avanzar() {
     if (!siguiente || t.id === null) return;
@@ -174,6 +174,7 @@ export interface PropsBurbuja {
 
 export function Burbuja(p: PropsBurbuja) {
   const { m, yoId, conv, personas } = p;
+  const { impersonando } = useApp();
   const [menu, setMenu] = useState(false);
   const [montadoEn] = useState(() => Date.now());
   const [reaccionando, setReaccionando] = useState(false);
@@ -267,7 +268,7 @@ export function Burbuja(p: PropsBurbuja) {
               (m.local === "enviando" ? <Loader2 size={11} className="animate-spin" /> : m.local === "error" ? <AlertCircle size={11} /> : todosLeyeron ? <CheckCheck size={13} className="text-[#1F6FB2]" /> : <Check size={13} />)}
           </p>
 
-          {!m.eliminado && !m.local && (
+          {!m.eliminado && !m.local && !impersonando && (
             <div className={`absolute -top-3 z-10 flex items-center gap-0.5 rounded-full border border-ink/10 bg-white px-1 py-0.5 text-ash opacity-0 shadow-md transition-opacity focus-within:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100 ${mio ? "left-2" : "right-2"}`}>
               <button type="button" onClick={() => setReaccionando((v) => !v)} className="rounded-full p-1 hover:bg-paper hover:text-ink" aria-label="Reaccionar" title="Reaccionar"><SmilePlus size={14} /></button>
               <button type="button" onClick={() => p.alResponder(m)} className="rounded-full p-1 hover:bg-paper hover:text-ink" aria-label="Responder" title="Responder"><Reply size={14} /></button>
@@ -289,6 +290,7 @@ export function Burbuja(p: PropsBurbuja) {
                 <button
                   key={r.emoji}
                   type="button"
+                  disabled={impersonando}
                   onClick={() => p.alReaccionar(m, r.emoji)}
                   title={quienes}
                   className={`flex items-center gap-1 rounded-full border px-1.5 py-px text-xs shadow-sm ${mia ? "border-magenta/40 bg-magenta/10" : "border-ink/10 bg-white hover:bg-paper"}`}

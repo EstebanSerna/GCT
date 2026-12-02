@@ -55,7 +55,7 @@ export function NuevoChat({ personas, yoId, puedeGrupo, enLinea, alCerrar, alAbr
   const [elegidas, setElegidas] = useState<Set<number>>(new Set());
   const [ocupado, setOcupado] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const lista = personas.filter((p) => p.id !== yoId && sinTildes(p.nombre).includes(sinTildes(q)));
+  const lista = personas.filter((p) => p.id !== yoId && !p.reservada && sinTildes(p.nombre).includes(sinTildes(q)));
 
   async function abrir(id: number) {
     setOcupado(true);
@@ -287,7 +287,7 @@ export function InfoGrupo({ conv, personas, enLinea, puedeSumar, alCerrar, alSum
   const [elegidas, setElegidas] = useState<Set<number>>(new Set());
   const [error, setError] = useState<string | null>(null);
   const miembros = personas.filter((p) => conv.miembros.includes(p.id));
-  const otras = personas.filter((p) => !conv.miembros.includes(p.id));
+  const otras = personas.filter((p) => !conv.miembros.includes(p.id) && !p.reservada);
   return (
     <Modal titulo={conv.nombre ?? "Grupo"} alCerrar={alCerrar}>
       <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4">

@@ -2,6 +2,13 @@
 // tareas avisan en el chat a quien recibe una). No importa nada de tareas.mjs
 // para no crear un ciclo de módulos.
 
+/**
+ * La cuenta de administración de la plataforma (super admin) no recibe chats
+ * ni se suma a grupos por iniciativa de nadie, salvo de la gerente. Sí lee el
+ * chat general y puede escribirle a quien quiera.
+ */
+export const puedeContactar = (yo, objetivo) => objetivo.rol !== "super_admin" || yo.rol === "gerente" || yo.id === objetivo.id;
+
 /** Una conversación directa es única por pareja: «menor-mayor». */
 export const claveDirecta = (a, b) => (a < b ? `${a}-${b}` : `${b}-${a}`);
 
@@ -61,6 +68,10 @@ export async function publicarMensaje(db, { conversacionId, autorId, tipo = "tex
 export async function avisarTareaEnChat(db, { tareaId, deId, paraId, texto }) {
   try {
     if (!deId || !paraId || deId === paraId) return;
+    const { rows: gente } = await db.query("SELECT id, rol FROM employees WHERE id = ANY($1)", [[deId, paraId]]);
+    const de = gente.find((g) => g.id === deId);
+    const para = gente.find((g) => g.id === paraId);
+    if (!de || !para || !puedeContactar(de, para)) return;
     const conversacionId = await conversacionDirecta(db, deId, paraId);
     await publicarMensaje(db, { conversacionId, autorId: deId, tipo: "tarea", texto, tareaId, menciones: [paraId] });
   } catch (err) {

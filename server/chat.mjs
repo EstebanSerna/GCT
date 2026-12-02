@@ -13,7 +13,7 @@ import { esGerencia } from "./roles.mjs";
 import { leerArchivo, subirArchivo, urlDescarga } from "./storage.mjs";
 import { SELECT_TAREA, puedeVer as puedeVerTarea } from "./tareas.mjs";
 import { puedeAcceder as puedeAccederCliente } from "./contabilidad/acceso.mjs";
-import { asegurarGeneral, conversacionDirecta, publicarMensaje } from "./chatBase.mjs";
+import { asegurarGeneral, conversacionDirecta, publicarMensaje, puedeContactar } from "./chatBase.mjs";
 
 export const MAX_TEXTO = 4000;
 const PAGINA = 40;
@@ -184,7 +184,7 @@ const SELECT_MENSAJE = "SELECT m.*, a.nombre AS autor_nombre FROM chat_mensajes 
 export async function personasHandler(req, res) {
   const filas = await personasActivas(getPool());
   res.json({
-    personas: filas.map((p) => ({ id: p.id, nombre: p.nombre, iniciales: p.iniciales, rol: p.rol, fotoBase64: p.foto_base64 ?? null })),
+    personas: filas.map((p) => ({ id: p.id, nombre: p.nombre, iniciales: p.iniciales, rol: p.rol, fotoBase64: p.foto_base64 ?? null, reservada: !puedeContactar(req.employee, p) })),
   });
 }
 
@@ -255,9 +255,13 @@ export async function abrirDirectaHandler(req, res) {
     return;
   }
   const db = getPool();
-  const { rows } = await db.query("SELECT id FROM employees WHERE id = $1 AND activo = true AND rol IS NOT NULL", [personaId]);
+  const { rows } = await db.query("SELECT id, rol FROM employees WHERE id = $1 AND activo = true AND rol IS NOT NULL", [personaId]);
   if (!rows[0]) {
     res.status(404).json({ error: "Esa persona no está activa en la plataforma." });
+    return;
+  }
+  if (!puedeContactar(req.employee, rows[0])) {
+    res.status(403).json({ error: "Con esta persona no se abren chats directos." });
     return;
   }
   res.json({ id: await conversacionDirecta(db, req.employee.id, personaId) });
@@ -276,7 +280,11 @@ export async function crearGrupoHandler(req, res) {
   }
   const pedidos = Array.isArray(req.body?.miembros) ? [...new Set(req.body.miembros.map(Number).filter(Number.isInteger))] : [];
   const db = getPool();
-  const { rows: validos } = await db.query("SELECT id, nombre FROM employees WHERE id = ANY($1) AND activo = true AND rol IS NOT NULL", [pedidos]);
+  const { rows: validos } = await db.query("SELECT id, nombre, rol FROM employees WHERE id = ANY($1) AND activo = true AND rol IS NOT NULL", [pedidos]);
+  if (validos.some((p) => !puedeContactar(req.employee, p))) {
+    res.status(403).json({ error: "Esa persona no se puede sumar a un grupo." });
+    return;
+  }
   const otros = validos.filter((p) => p.id !== req.employee.id);
   if (!otros.length) {
     res.status(400).json({ error: "Elige al menos a una persona para el grupo." });
@@ -305,7 +313,11 @@ export async function agregarMiembrosHandler(req, res) {
     return;
   }
   const pedidos = Array.isArray(req.body?.ids) ? [...new Set(req.body.ids.map(Number).filter(Number.isInteger))] : [];
-  const { rows: validos } = await db.query("SELECT id, nombre FROM employees WHERE id = ANY($1) AND activo = true AND rol IS NOT NULL", [pedidos]);
+  const { rows: validos } = await db.query("SELECT id, nombre, rol FROM employees WHERE id = ANY($1) AND activo = true AND rol IS NOT NULL", [pedidos]);
+  if (validos.some((p) => !puedeContactar(req.employee, p))) {
+    res.status(403).json({ error: "Esa persona no se puede sumar a un grupo." });
+    return;
+  }
   const { rows: actuales } = await db.query("SELECT employee_id FROM chat_miembros WHERE conversacion_id = $1", [conversacion.id]);
   const ya = new Set(actuales.map((a) => a.employee_id));
   const nuevos = validos.filter((p) => !ya.has(p.id));

@@ -15,6 +15,8 @@ export interface ApiPersonaChat {
   iniciales: string;
   rol: Rol;
   fotoBase64: string | null;
+  /** Con esta persona no se inician chats ni grupos (solo la gerente puede). */
+  reservada?: boolean;
 }
 
 export interface ApiConversacion {

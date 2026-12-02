@@ -645,9 +645,12 @@ export async function equipoHandler(req, res) {
     filtros += ` AND b.cliente_id = $${params.length}`;
   }
   const { rows } = await db.query(`${SELECT_BLOQUE} WHERE b.fecha BETWEEN $1::date AND $2::date ${filtros} ORDER BY b.fecha, e.nombre, b.inicio_en LIMIT ${LIMITE_FILAS}`, params);
+  // El equipo que lleva bitácora y quien tenga registros en el rango (por ejemplo, historial importado).
   const { rows: gente } = await db.query(
-    "SELECT id, nombre, rol FROM employees WHERE activo = true AND rol = ANY($1::text[]) ORDER BY nombre",
-    [ROLES_BITACORA]
+    `SELECT id, nombre, rol FROM employees
+     WHERE activo = true AND (rol = ANY($1::text[]) OR id IN (SELECT employee_id FROM bitacora WHERE fecha BETWEEN $2::date AND $3::date))
+     ORDER BY nombre`,
+    [ROLES_BITACORA, r.desde, r.hasta]
   );
   const { rows: marcas } = await db.query(`${SQL_MARCAS} WHERE (registrado_en AT TIME ZONE 'America/Bogota')::date BETWEEN $1::date AND $2::date`, [r.desde, r.hasta]);
   const porMarca = marcasPorDia(marcas);

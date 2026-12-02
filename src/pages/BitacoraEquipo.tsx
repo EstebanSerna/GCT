@@ -1,7 +1,8 @@
 // Bitácora del equipo: SOLO gerencia. Lo que hace cada persona, el tiempo por
 // cliente y lo que rinde cada uno. La líder de equipo no entra aquí.
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { AlertTriangle, Download, Lock } from "lucide-react";
+import { Link } from "react-router-dom";
+import { AlertTriangle, Download, Lock, Upload } from "lucide-react";
 import { api, ApiError, type AnalisisBitacora, type ApiBloque, type DiaBitacora, type OpcionesBitacora } from "../lib/api";
 import { descargarExcel } from "../lib/excel";
 import { duracion, fechaLarga, hojaBitacora, hoyLocal, nombreMes } from "../lib/bitacora";
@@ -375,7 +376,12 @@ export default function BitacoraEquipo() {
       <p className="flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-wider text-ash">
         <Lock size={11} /> Solo gerencia
       </p>
-      <h1 className="mt-1 font-display text-3xl font-semibold text-ink">Bitácora del equipo</h1>
+      <div className="mt-1 flex flex-wrap items-center justify-between gap-3">
+        <h1 className="font-display text-3xl font-semibold text-ink">Bitácora del equipo</h1>
+        <Link to="/bitacora-equipo/importar" className="flex items-center gap-1.5 rounded-full border border-ink/15 bg-white/80 px-3.5 py-1.5 text-xs font-semibold text-ink/80 hover:border-magenta/40 hover:text-magenta-deep">
+          <Upload size={13} /> Importar historial del Excel
+        </Link>
+      </div>
       <p className="mt-2 text-sm text-ash">Qué hace cada persona, cuánto tiempo le dedica a cada cliente y lo que rinde cada uno.</p>
       <div className="mt-5 flex flex-wrap gap-2 border-b border-ink/10 pb-3">
         {PESTANAS.map((p) => (

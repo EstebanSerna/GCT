@@ -76,6 +76,7 @@ import {
   opcionesHandler as opcionesBitacoraHandler,
   terminarHandler as terminarBitacoraHandler,
 } from "./bitacora.mjs";
+import { importarHandler as importarBitacoraHandler } from "./bitacoraImportar.mjs";
 import { iniciarAvisos } from "./avisos.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -226,6 +227,7 @@ api.get("/bitacora/opciones", requireAuth, opcionesBitacoraHandler);
 api.get("/bitacora/mia", requireAuth, miDiaBitacoraHandler);
 api.get("/bitacora/equipo", requireGerenteOAbove, equipoBitacoraHandler);
 api.get("/bitacora/analisis", requireGerenteOAbove, analisisBitacoraHandler);
+api.post("/bitacora/importar", requireGerenteOAbove, importarBitacoraHandler);
 api.post("/bitacora/iniciar", requireAuth, iniciarBitacoraHandler);
 api.post("/bitacora", requireAuth, crearBitacoraHandler);
 api.post("/bitacora/:id/terminar", requireAuth, terminarBitacoraHandler);

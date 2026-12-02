@@ -21,6 +21,7 @@ import Alertas from "./pages/Alertas";
 import Asignaciones from "./pages/Asignaciones";
 import Bitacora from "./pages/Bitacora";
 import BitacoraEquipo from "./pages/BitacoraEquipo";
+import ImportarHistorial from "./pages/ImportarHistorial";
 import Seguimiento from "./pages/Seguimiento";
 import PortalClienteLogin from "./pages/PortalClienteLogin";
 import PortalClienteInicio from "./pages/PortalClienteInicio";
@@ -68,6 +69,7 @@ function Rutas() {
       <Route path="/asignaciones" element={<Protegida roles={["gerente", "super_admin", "lider_equipo"]}><Asignaciones /></Protegida>} />
       <Route path="/bitacora" element={<Protegida roles={["contador", "auxiliar", "lider_equipo"]}><Bitacora /></Protegida>} />
       <Route path="/bitacora-equipo" element={<Protegida roles={["gerente", "super_admin"]}><BitacoraEquipo /></Protegida>} />
+      <Route path="/bitacora-equipo/importar" element={<Protegida roles={["gerente", "super_admin"]}><ImportarHistorial /></Protegida>} />
       <Route path="/seguimiento" element={<Protegida roles={["gerente", "super_admin", "lider_equipo"]}><Seguimiento /></Protegida>} />
       <Route path="/contabilidad" element={<Protegida><ContabilidadEmpresas /></Protegida>} />
       {/* El token se sube dentro de cada cliente. */}

@@ -245,6 +245,40 @@ export interface DiaBitacora extends ResumenJornada {
   pendientes: number;
 }
 
+/** Una actividad del Excel del cronograma, ya con horas en minutos del día. */
+export interface FilaHistorial {
+  hoja: string;
+  fila: number;
+  fecha: string;
+  ini: number;
+  fin: number;
+  empresa: string;
+  tarea: string;
+  pend: string[];
+}
+
+export interface SugerenciaEmpresa {
+  texto: string;
+  clienteId?: string;
+  nombre?: string;
+  categoria?: string;
+  confianza: number;
+  mejorOpcion?: { clienteId: string; nombre: string } | null;
+}
+
+export interface ResultadoImportacion {
+  simulado: boolean;
+  persona: string;
+  recibidas: number;
+  importables: number;
+  importadas: number;
+  invalidas: number;
+  yaEstaban: number;
+  cruzanConLoRegistrado: number;
+  aOtraEmpresa: number;
+  porTipo: { id: string; nombre: string; n: number }[];
+}
+
 export interface AnalisisBitacora {
   mes: string;
   totalMin: number;
@@ -516,6 +550,20 @@ export const api = {
     return request<{ desde: string; hasta: string; bloques: ApiBloque[]; dias: DiaBitacora[]; personas: { id: number; nombre: string }[]; minutosHueco: number }>(
       `/api/bitacora/equipo?${q}`
     );
+  },
+  sugerirImportacion(empresas: string[]) {
+    return request<{
+      cuentas: { id: number; nombre: string; rol: string }[];
+      clientes: { id: string; nombre: string }[];
+      categorias: { id: string; nombre: string }[];
+      sugerencias: SugerenciaEmpresa[];
+    }>("/api/bitacora/importar", { method: "POST", body: JSON.stringify({ accion: "sugerir", empresas }) });
+  },
+  importarHistorial(personaId: number, filas: FilaHistorial[], empresas: Record<string, { clienteId?: string; categoria?: string }>, simular: boolean) {
+    return request<ResultadoImportacion>("/api/bitacora/importar", {
+      method: "POST",
+      body: JSON.stringify({ accion: "importar", personaId, filas, empresas, simular }),
+    });
   },
   analisisBitacora(mes: string) {
     return request<AnalisisBitacora>(`/api/bitacora/analisis?mes=${mes}`);

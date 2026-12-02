@@ -65,6 +65,17 @@ import {
   restaurarObligacionHandler,
 } from "./obligaciones.mjs";
 import { resumenDiarioHandler } from "./resumen.mjs";
+import {
+  analisisHandler as analisisBitacoraHandler,
+  anularHandler as anularBitacoraHandler,
+  crearHandler as crearBitacoraHandler,
+  editarHandler as editarBitacoraHandler,
+  equipoHandler as equipoBitacoraHandler,
+  iniciarHandler as iniciarBitacoraHandler,
+  miDiaHandler as miDiaBitacoraHandler,
+  opcionesHandler as opcionesBitacoraHandler,
+  terminarHandler as terminarBitacoraHandler,
+} from "./bitacora.mjs";
 import { iniciarAvisos } from "./avisos.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -208,6 +219,18 @@ api.post("/tareas/:id/comentarios", requireAuth, comentarTareaHandler);
 api.post("/tareas/:id/archivos", requireAuth, subidaSoporte.single("archivo"), subirArchivoTareaHandler);
 api.get("/tareas/:id/archivos/:archivoId", requireAuth, descargarArchivoTareaHandler);
 api.post("/tareas/:id/archivos/:archivoId/quitar", requireAuth, quitarArchivoTareaHandler);
+
+// Bitácora diaria: cada persona ve la suya; el equipo completo y el análisis
+// por cliente solo los ve la gerencia (se valida dentro de cada handler).
+api.get("/bitacora/opciones", requireAuth, opcionesBitacoraHandler);
+api.get("/bitacora/mia", requireAuth, miDiaBitacoraHandler);
+api.get("/bitacora/equipo", requireGerenteOAbove, equipoBitacoraHandler);
+api.get("/bitacora/analisis", requireGerenteOAbove, analisisBitacoraHandler);
+api.post("/bitacora/iniciar", requireAuth, iniciarBitacoraHandler);
+api.post("/bitacora", requireAuth, crearBitacoraHandler);
+api.post("/bitacora/:id/terminar", requireAuth, terminarBitacoraHandler);
+api.patch("/bitacora/:id", requireAuth, editarBitacoraHandler);
+api.post("/bitacora/:id/anular", requireAuth, anularBitacoraHandler);
 
 // Notas y alertas de cada cliente.
 api.use("/notas", notas);

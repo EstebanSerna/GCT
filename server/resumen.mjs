@@ -2,6 +2,7 @@
 // Todo en hora de Colombia. El texto queda listo para enviar por WhatsApp.
 import { getPool } from "./db.mjs";
 import { fechaCorta, fechaValida, hoyBogota } from "./fechas.mjs";
+import { resumenBitacora } from "./bitacora.mjs";
 
 const MARCAN = ["contador", "auxiliar", "lider_equipo"];
 // Un mensaje corto se lee; lo demás se consulta en la plataforma.
@@ -90,6 +91,15 @@ export async function armarResumen(db, fecha) {
       };
     });
 
+  // Horas de bitácora de cada persona (solo gerencia recibe este resumen).
+  const horasBitacora = await resumenBitacora(db, fecha);
+  const bitacora = equipo
+    .filter((e) => MARCAN.includes(e.rol))
+    .map((e) => {
+      const b = horasBitacora.get(e.id);
+      return { nombre: corto(e.nombre), registrado: b ? duracion(b.minutos) : null, pendientes: b?.pendientes ?? 0 };
+    });
+
   const lista = (titulo, items) =>
     items.length
       ? [
@@ -140,9 +150,19 @@ export async function armarResumen(db, fecha) {
         })
       : ["• Nadie ha marcado."]),
     ...(sinMarca.length ? [`Sin marcar: ${sinMarca.map((h) => h.nombre).join(", ")}`] : []),
+    "",
+    "*Bitácora*",
+    ...(bitacora.length
+      ? bitacora.map(
+          (b) =>
+            `• ${b.nombre}: ${b.registrado ? `${b.registrado} registrados` : "sin registrar"}${
+              b.pendientes ? ` · ${b.pendientes} pendiente${b.pendientes === 1 ? "" : "s"}` : ""
+            }`
+        )
+      : ["• Sin equipo."]),
   ].join("\n");
 
-  return { fecha, totales, personas, horarios, texto };
+  return { fecha, totales, personas, horarios, bitacora, texto };
 }
 
 /** GET /api/resumen-diario?fecha=yyyy-mm-dd — solo gerencia. */

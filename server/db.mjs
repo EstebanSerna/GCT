@@ -276,6 +276,41 @@ const MIGRATIONS = [
   `ALTER TABLE documentos ADD COLUMN IF NOT EXISTS archivado_en TIMESTAMPTZ`,
   `ALTER TABLE documentos ADD COLUMN IF NOT EXISTS archivado_por INTEGER REFERENCES employees(id) ON DELETE SET NULL`,
   `CREATE INDEX IF NOT EXISTS idx_documentos_huella ON documentos (cliente_id, huella)`,
+  // Bitácora diaria del equipo (reemplaza el cronograma de trabajo en Excel).
+  // Una fila es un bloque de trabajo; si fin_en es NULL, el reloj sigue corriendo.
+  `CREATE TABLE IF NOT EXISTS bitacora (
+    id SERIAL PRIMARY KEY,
+    employee_id INTEGER NOT NULL REFERENCES employees(id) ON DELETE CASCADE,
+    fecha DATE NOT NULL,
+    inicio_en TIMESTAMPTZ NOT NULL,
+    fin_en TIMESTAMPTZ,
+    cliente_id INTEGER REFERENCES clientes(id) ON DELETE SET NULL,
+    categoria TEXT,
+    tipo TEXT NOT NULL,
+    tarea_id INTEGER REFERENCES tareas(id) ON DELETE SET NULL,
+    descripcion TEXT NOT NULL DEFAULT '',
+    resultado TEXT NOT NULL DEFAULT 'terminado' CHECK (resultado IN ('terminado','pendiente')),
+    pendiente_detalle TEXT,
+    pendiente_tarea_id INTEGER REFERENCES tareas(id) ON DELETE SET NULL,
+    editada_en TIMESTAMPTZ,
+    anulada_en TIMESTAMPTZ,
+    anulada_por INTEGER REFERENCES employees(id) ON DELETE SET NULL,
+    anulada_motivo TEXT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_bitacora_persona_dia ON bitacora (employee_id, fecha)`,
+  `CREATE INDEX IF NOT EXISTS idx_bitacora_fecha ON bitacora (fecha)`,
+  `CREATE INDEX IF NOT EXISTS idx_bitacora_cliente ON bitacora (cliente_id, fecha)`,
+  `CREATE TABLE IF NOT EXISTS bitacora_cambios (
+    id SERIAL PRIMARY KEY,
+    bitacora_id INTEGER NOT NULL REFERENCES bitacora(id) ON DELETE CASCADE,
+    employee_id INTEGER REFERENCES employees(id) ON DELETE SET NULL,
+    accion TEXT NOT NULL,
+    detalle TEXT,
+    creado_en TIMESTAMPTZ NOT NULL DEFAULT now()
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_bitacora_cambios ON bitacora_cambios (bitacora_id, id)`,
 ];
 
 export async function migrate({ logger = console } = {}) {

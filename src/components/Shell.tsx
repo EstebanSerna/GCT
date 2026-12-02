@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { ReactNode } from "react";
 import { NavLink, useNavigate } from "react-router-dom";
-import { Menu, X, Fingerprint, ShieldCheck, CalendarDays, Users, Eye, ListChecks, BookOpen, Bell, UserCog } from "lucide-react";
+import { Menu, X, Fingerprint, ShieldCheck, CalendarDays, Users, Eye, ListChecks, BookOpen, Bell, UserCog, NotebookPen, ClipboardList, Gauge } from "lucide-react";
 import { useApp } from "../context/AppContext";
 import logo from "../assets/logo-mark.png";
 import { RingMark } from "./Stamp";
@@ -106,6 +106,33 @@ export function Shell({ children }: { children: ReactNode }) {
         >
           <ListChecks size={14} /> {esGerenteOMas ? "Tareas del equipo" : "Asignar tareas"}
           {contador}
+        </NavLink>
+      )}
+      {(esGerenteOMas || esLiderEquipo) && (
+        <NavLink
+          to="/seguimiento"
+          onClick={() => setMenuAbierto(false)}
+          className={({ isActive }) => `${linkBase} ${isActive ? linkActive : linkIdle}`}
+        >
+          <Gauge size={14} /> Seguimiento del equipo
+        </NavLink>
+      )}
+      {!esGerenteOMas && (
+        <NavLink
+          to="/bitacora"
+          onClick={() => setMenuAbierto(false)}
+          className={({ isActive }) => `${linkBase} ${isActive ? linkActive : linkIdle}`}
+        >
+          <NotebookPen size={14} /> Mi bitácora
+        </NavLink>
+      )}
+      {esGerenteOMas && (
+        <NavLink
+          to="/bitacora-equipo"
+          onClick={() => setMenuAbierto(false)}
+          className={({ isActive }) => `${linkBase} ${isActive ? linkActive : linkIdle}`}
+        >
+          <ClipboardList size={14} /> Bitácora del equipo
         </NavLink>
       )}
       {(esGerenteOMas || esLiderEquipo) && (

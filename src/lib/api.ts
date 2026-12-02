@@ -172,7 +172,87 @@ export interface ResumenDiario {
   totales: { finalizadas: number; enProceso: number; porEmpezar: number; paraHoy: number; vencidas: number; nuevas: number };
   personas: { nombre: string; finalizadas: number; abiertas: number; vencidas: number }[];
   horarios: { nombre: string; entrada: string | null; salida: string | null; tiempo: string | null; fueraDeRango: boolean }[];
+  bitacora: { nombre: string; registrado: string | null; pendientes: number }[];
   texto: string;
+}
+
+// ── Bitácora diaria ─────────────────────────────────────────────────────────
+export interface ApiBloque {
+  id: string;
+  empleadoId: number;
+  empleadoNombre: string;
+  fecha: string;
+  inicio: string;
+  fin: string | null;
+  horaInicio: string;
+  horaFin: string | null;
+  enCurso: boolean;
+  minutos: number;
+  clienteId: string | null;
+  clienteNombre: string | null;
+  categoria: string | null;
+  destino: string;
+  tipo: string;
+  tipoNombre: string;
+  tareaId: string | null;
+  tareaTitulo: string | null;
+  descripcion: string;
+  resultado: "terminado" | "pendiente";
+  pendienteDetalle: string;
+  pendienteTareaId: string | null;
+  anulada: boolean;
+  anuladaMotivo: string | null;
+  editada: boolean;
+}
+
+export interface ResumenJornada {
+  entrada: string | null;
+  salida: string | null;
+  jornadaMin: number | null;
+  registradoMin: number;
+  huecos: { desde: string; hasta: string; minutos: number }[];
+  sinRegistrarMin: number;
+}
+
+export interface OpcionesBitacora {
+  clientes: { id: string; nombre: string }[];
+  categorias: { id: string; nombre: string }[];
+  tipos: { id: string; nombre: string }[];
+  tareas: { id: string; titulo: string; clienteId: string; clienteNombre: string; estado: string }[];
+  minutosHueco: number;
+}
+
+/** Lo que se escribe al registrar o terminar una actividad. */
+export interface DatosBloque {
+  clienteId?: string | null;
+  categoria?: string | null;
+  tipo?: string;
+  tareaId?: string | null;
+  descripcion?: string;
+  resultado?: "terminado" | "pendiente";
+  pendienteDetalle?: string;
+  pendienteFecha?: string;
+  finalizarTarea?: boolean;
+  horaInicio?: string;
+  horaFin?: string;
+}
+
+export interface DiaBitacora extends ResumenJornada {
+  empleadoId: number;
+  empleadoNombre: string;
+  fecha: string;
+  bloques: number;
+  pendientes: number;
+}
+
+export interface AnalisisBitacora {
+  mes: string;
+  totalMin: number;
+  internosMin: number;
+  porCliente: { clienteId: string; nombre: string; minutos: number; honorarios: number | null; valorHora: number | null; personas: { nombre: string; minutos: number }[] }[];
+  porTipo: { id: string; nombre: string; minutos: number }[];
+  porPersona: { nombre: string; minutos: number; dias: number }[];
+  sinHonorarios: number;
 }
 
 export interface ApiCliente {
@@ -405,6 +485,40 @@ export const api = {
 
   resumenDiario(fecha: string) {
     return request<ResumenDiario>(`/api/resumen-diario?fecha=${fecha}`);
+  },
+
+  // Bitácora: cada quien la suya; el equipo completo y el análisis, solo gerencia.
+  opcionesBitacora() {
+    return request<OpcionesBitacora>("/api/bitacora/opciones");
+  },
+  miBitacora(fecha?: string) {
+    return request<{ fecha: string; esHoy: boolean; bloques: ApiBloque[]; enCurso: ApiBloque | null; dia: ResumenJornada; ahora: string }>(
+      `/api/bitacora/mia${fecha ? `?fecha=${fecha}` : ""}`
+    );
+  },
+  iniciarActividad(datos: DatosBloque) {
+    return request<{ bloque: ApiBloque }>("/api/bitacora/iniciar", { method: "POST", body: JSON.stringify(datos) });
+  },
+  terminarActividad(id: string, datos: DatosBloque) {
+    return request<{ bloque: ApiBloque }>(`/api/bitacora/${id}/terminar`, { method: "POST", body: JSON.stringify(datos) });
+  },
+  registrarActividad(datos: DatosBloque) {
+    return request<{ bloque: ApiBloque }>("/api/bitacora", { method: "POST", body: JSON.stringify(datos) });
+  },
+  corregirActividad(id: string, datos: DatosBloque) {
+    return request<{ bloque: ApiBloque }>(`/api/bitacora/${id}`, { method: "PATCH", body: JSON.stringify(datos) });
+  },
+  anularActividad(id: string, motivo: string) {
+    return request<{ bloque: ApiBloque }>(`/api/bitacora/${id}/anular`, { method: "POST", body: JSON.stringify({ motivo }) });
+  },
+  bitacoraEquipo(desde: string, hasta: string, persona = "", cliente = "") {
+    const q = new URLSearchParams({ desde, hasta, ...(persona ? { persona } : {}), ...(cliente ? { cliente } : {}) });
+    return request<{ desde: string; hasta: string; bloques: ApiBloque[]; dias: DiaBitacora[]; personas: { id: number; nombre: string }[]; minutosHueco: number }>(
+      `/api/bitacora/equipo?${q}`
+    );
+  },
+  analisisBitacora(mes: string) {
+    return request<AnalisisBitacora>(`/api/bitacora/analisis?mes=${mes}`);
   },
 
   reasignarCliente(id: string, responsableId: number | null) {

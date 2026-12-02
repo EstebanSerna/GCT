@@ -16,7 +16,7 @@ function isConfigured() {
  * un problema notificando por WhatsApp nunca debe impedir que el
  * empleado registre su asistencia.
  */
-export async function notificarAsistencia({ nombreEmpleado, tipo, horaTexto, dentroDeRango, logger = console }) {
+export async function notificarAsistencia({ nombreEmpleado, tipo, horaTexto, dentroDeRango, ubicacionImprecisa = false, logger = console }) {
   if (!isConfigured()) {
     logger.warn(
       "[whatsapp] No configurado (WHATSAPP_TOKEN / WHATSAPP_PHONE_NUMBER_ID / MANAGER_WHATSAPP_NUMBER) — se omite la notificación."
@@ -28,7 +28,7 @@ export async function notificarAsistencia({ nombreEmpleado, tipo, horaTexto, den
   const templateName = process.env.WHATSAPP_TEMPLATE_NAME || "registro_asistencia";
   const templateLang = process.env.WHATSAPP_TEMPLATE_LANG || "es_CO";
   const accion = tipo === "entrada" ? "llegó a la oficina" : "salió de la oficina";
-  const nota = dentroDeRango ? "" : " (fuera del rango esperado)";
+  const nota = ubicacionImprecisa ? " (ubicación imprecisa)" : dentroDeRango ? "" : " (fuera del rango esperado)";
 
   const url = `https://graph.facebook.com/${GRAPH_API_VERSION}/${phoneNumberId}/messages`;
 

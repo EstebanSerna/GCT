@@ -40,6 +40,8 @@ export interface RegistroAsistenciaAdmin extends RegistroAsistencia {
   iniciales: string;
   rol: Rol;
   dentro_de_rango: boolean;
+  /** La ubicación no era fiable (precisión de más de 100 km): no se pudo verificar. */
+  ubicacion_imprecisa?: boolean;
   distancia_oficina_metros: number;
 }
 
@@ -173,7 +175,7 @@ export interface ResumenDiario {
   fecha: string;
   totales: { finalizadas: number; enProceso: number; porEmpezar: number; paraHoy: number; vencidas: number; nuevas: number };
   personas: { nombre: string; finalizadas: number; abiertas: number; vencidas: number }[];
-  horarios: { nombre: string; entrada: string | null; salida: string | null; tiempo: string | null; fueraDeRango: boolean }[];
+  horarios: { nombre: string; entrada: string | null; salida: string | null; tiempo: string | null; fueraDeRango: boolean; ubicacionImprecisa?: boolean }[];
   bitacora: { nombre: string; registrado: string | null; pendientes: number }[];
   texto: string;
 }

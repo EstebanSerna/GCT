@@ -10,6 +10,7 @@ export interface FilaReporte {
   salida: RegistroAsistenciaAdmin | null;
   horasTrabajadas: number | null;
   algunoFueraDeRango: boolean;
+  algunaImprecisa: boolean;
 }
 
 export function agruparPorDiaYEmpleado(registros: RegistroAsistenciaAdmin[]): FilaReporte[] {
@@ -35,6 +36,7 @@ export function agruparPorDiaYEmpleado(registros: RegistroAsistenciaAdmin[]): Fi
         salida: null,
         horasTrabajadas: null,
         algunoFueraDeRango: false,
+        algunaImprecisa: false,
       });
     }
 
@@ -46,6 +48,7 @@ export function agruparPorDiaYEmpleado(registros: RegistroAsistenciaAdmin[]): Fi
       fila.salida = r;
     }
     if (!r.dentro_de_rango) fila.algunoFueraDeRango = true;
+    if (r.ubicacion_imprecisa) fila.algunaImprecisa = true;
   }
 
   for (const fila of grupos.values()) {

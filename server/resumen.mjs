@@ -48,7 +48,7 @@ export async function armarResumen(db, fecha) {
     [fecha]
   );
   const { rows: marcas } = await db.query(
-    `SELECT employee_id, tipo, registrado_en, dentro_de_rango FROM attendance_records
+    `SELECT employee_id, tipo, registrado_en, dentro_de_rango, ubicacion_imprecisa FROM attendance_records
      WHERE (registrado_en AT TIME ZONE 'America/Bogota')::date = $1::date ORDER BY registrado_en, id`,
     [fecha]
   );
@@ -88,6 +88,7 @@ export async function armarResumen(db, fecha) {
         salida: salida ? horaTexto(salida) : null,
         tiempo: minutos === null ? null : duracion(minutos),
         fueraDeRango: suyas.some((m) => !m.dentro_de_rango),
+        ubicacionImprecisa: suyas.some((m) => m.ubicacion_imprecisa),
       };
     });
 
@@ -146,7 +147,7 @@ export async function armarResumen(db, fecha) {
               : h.entrada
                 ? `entró ${h.entrada}, sin marcar salida`
                 : `salió ${h.salida}, sin marcar entrada`;
-          return `• ${h.nombre}: ${detalle}${h.fueraDeRango ? " ⚠️ fuera de la oficina" : ""}`;
+          return `• ${h.nombre}: ${detalle}${h.fueraDeRango ? " ⚠️ fuera de la oficina" : h.ubicacionImprecisa ? " ⚠️ ubicación imprecisa" : ""}`;
         })
       : ["• Nadie ha marcado."]),
     ...(sinMarca.length ? [`Sin marcar: ${sinMarca.map((h) => h.nombre).join(", ")}`] : []),

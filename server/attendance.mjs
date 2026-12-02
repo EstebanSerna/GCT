@@ -3,6 +3,8 @@ import { notificarAsistencia } from "./whatsapp.mjs";
 import { horaTexto as horaDeColombia } from "./resumen.mjs";
 
 const EARTH_RADIUS_M = 6371000;
+// Con una precisión peor que esto (100 km) la ubicación no sirve para saber si estaba en la oficina.
+export const PRECISION_MAXIMA_M = 100_000;
 
 function toRad(deg) {
   return (deg * Math.PI) / 180;
@@ -58,17 +60,19 @@ export function createMarkHandler(tipo) {
     }
 
     const distancia = distanceMeters(lat, lng, office.lat, office.lng);
-    const dentroDeRango = distancia <= office.radius;
+    const imprecisa = typeof precision === "number" && Number.isFinite(precision) && precision > PRECISION_MAXIMA_M;
+    // Una ubicación imprecisa no se cuenta como «fuera de la oficina»: simplemente no se pudo verificar.
+    const dentroDeRango = imprecisa || distancia <= office.radius;
 
     const db = getPool();
     // La distancia/rango se guarda siempre (la gerente la necesita en su
     // informe), pero no se le devuelve al propio empleado — no queremos que
     // sienta que lo estamos vigilando, solo confirmamos que quedó marcado.
     const { rows } = await db.query(
-      `INSERT INTO attendance_records (employee_id, tipo, lat, lng, precision_metros, distancia_oficina_metros, dentro_de_rango)
-       VALUES ($1, $2, $3, $4, $5, $6, $7)
+      `INSERT INTO attendance_records (employee_id, tipo, lat, lng, precision_metros, distancia_oficina_metros, dentro_de_rango, ubicacion_imprecisa)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
        RETURNING id, tipo, registrado_en`,
-      [req.employee.id, tipo, lat, lng, precision ?? null, distancia, dentroDeRango]
+      [req.employee.id, tipo, lat, lng, precision ?? null, distancia, dentroDeRango, imprecisa]
     );
 
     res.json({ record: rows[0] });
@@ -80,6 +84,7 @@ export function createMarkHandler(tipo) {
       tipo,
       horaTexto: horaDeColombia(new Date(rows[0].registrado_en)),
       dentroDeRango,
+      ubicacionImprecisa: imprecisa,
     });
   };
 }
@@ -104,7 +109,7 @@ export async function getAllHandler(req, res) {
   const limit = Math.min(Number(req.query.limit) || 200, 500);
   const db = getPool();
   const { rows } = await db.query(
-    `SELECT a.id, a.tipo, a.registrado_en, a.dentro_de_rango, a.distancia_oficina_metros,
+    `SELECT a.id, a.tipo, a.registrado_en, a.dentro_de_rango, a.ubicacion_imprecisa, a.distancia_oficina_metros,
             e.id AS employee_id, e.nombre, e.iniciales, e.rol
      FROM attendance_records a
      JOIN employees e ON e.id = a.employee_id

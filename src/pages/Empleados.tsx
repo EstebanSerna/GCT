@@ -606,11 +606,15 @@ export default function Empleados() {
                       {f.horasTrabajadas !== null ? `${f.horasTrabajadas.toFixed(1)} h` : "—"}
                     </td>
                     <td className="whitespace-nowrap px-4 py-2.5">
-                      {f.algunoFueraDeRango && (
+                      {f.algunoFueraDeRango ? (
                         <span className="flex items-center gap-1 text-[11px] text-folio-amber" title="Alguna marca fuera del rango de la oficina">
                           <AlertTriangle size={12} /> fuera de rango
                         </span>
-                      )}
+                      ) : f.algunaImprecisa ? (
+                        <span className="flex items-center gap-1 text-[11px] text-ash" title="El equipo no pudo dar una ubicación fiable (precisión de más de 100 km): no se pudo verificar">
+                          <AlertTriangle size={12} /> ubicación imprecisa
+                        </span>
+                      ) : null}
                     </td>
                   </tr>
                 ))}

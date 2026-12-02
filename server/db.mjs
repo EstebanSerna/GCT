@@ -98,6 +98,11 @@ const MIGRATIONS = [
     distancia_oficina_metros DOUBLE PRECISION NOT NULL,
     dentro_de_rango BOOLEAN NOT NULL
   )`,
+  // Una ubicación con precisión de más de 100 km (por ejemplo, la aproximada del
+  // proveedor de internet) no dice si la persona estaba o no en la oficina.
+  `ALTER TABLE attendance_records ADD COLUMN IF NOT EXISTS ubicacion_imprecisa BOOLEAN NOT NULL DEFAULT false`,
+  `UPDATE attendance_records SET ubicacion_imprecisa = true, dentro_de_rango = true
+   WHERE precision_metros > 100000 AND ubicacion_imprecisa = false`,
   `CREATE INDEX IF NOT EXISTS idx_attendance_employee_time
     ON attendance_records (employee_id, registrado_en DESC)`,
   `CREATE TABLE IF NOT EXISTS clientes (

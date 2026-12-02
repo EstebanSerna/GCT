@@ -1,5 +1,6 @@
 import { getPool } from "./db.mjs";
 import { subirArchivo, urlDescarga } from "./storage.mjs";
+import { actualizarTarjetasDeTarea, avisarTareaEnChat } from "./chatBase.mjs";
 
 const ESTADOS = ["pendiente", "recibida", "en_progreso", "completada", "cancelada"];
 // Quien solo es la persona asignada puede avanzar su tarea, pero no cancelarla.
@@ -13,7 +14,7 @@ const EXTENSIONES = new Set(["pdf", "jpg", "jpeg", "png", "webp", "xlsx", "xls",
 const ESTADO_LABEL = { pendiente: "Pendiente", recibida: "Recibida", en_progreso: "En proceso", completada: "Finalizada", cancelada: "Cancelada" };
 const PRIORIDAD_LABEL = { baja: "Baja", normal: "Normal", alta: "Alta", urgente: "Urgente" };
 
-const SELECT_TAREA = `
+export const SELECT_TAREA = `
   SELECT t.*, to_char(t.fecha_limite, 'YYYY-MM-DD') AS fecha_limite_txt,
          c.nombre AS cliente_nombre,
          ea.nombre AS asignado_nombre, ea.coordinador_id AS asignado_coordinador_id,
@@ -35,7 +36,7 @@ function puedeGestionar(employee, row) {
   return false;
 }
 
-function puedeVer(employee, row) {
+export function puedeVer(employee, row) {
   return puedeGestionar(employee, row) || row.asignado_a === employee.id;
 }
 
@@ -229,6 +230,7 @@ export async function crearHandler(req, res) {
     ]
   );
   await registrarEvento(db, rows[0].id, req.employee.id, "creada", `Asignada a ${destino.nombre} · prioridad ${PRIORIDAD_LABEL[prioridadFinal].toLowerCase()}`);
+  await avisarTareaEnChat(db, { tareaId: rows[0].id, deId: req.employee.id, paraId: destino.id, texto: "Te asigné esta tarea." });
 
   res.status(201).json({ tarea: await tareaCompleta(db, rows[0].id, req.employee) });
 }
@@ -371,6 +373,15 @@ export async function actualizarHandler(req, res) {
     params.push(id);
     await db.query(`UPDATE tareas SET ${sets.join(", ")}, updated_at = now() WHERE id = $${params.length}`, params);
     for (const [accion, detalle] of eventos) await registrarEvento(db, id, req.employee.id, accion, detalle);
+    await actualizarTarjetasDeTarea(db, id);
+    // En el chat de las dos personas queda a la vista lo que cambió de dueña o terminó.
+    if (eventos.some(([accion]) => accion === "reasignada")) {
+      const { rows: nueva } = await db.query("SELECT asignado_a FROM tareas WHERE id = $1", [id]);
+      await avisarTareaEnChat(db, { tareaId: id, deId: req.employee.id, paraId: nueva[0]?.asignado_a, texto: "Te asigné esta tarea." });
+    }
+    if (estado === "completada" && estado !== tarea.estado && tarea.asignado_a === req.employee.id && tarea.creado_por) {
+      await avisarTareaEnChat(db, { tareaId: id, deId: req.employee.id, paraId: tarea.creado_por, texto: "Finalicé esta tarea." });
+    }
   }
 
   res.json({ tarea: await tareaCompleta(db, id, req.employee) });

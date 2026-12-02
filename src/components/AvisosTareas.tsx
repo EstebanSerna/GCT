@@ -22,7 +22,7 @@ export function FranjaTareas() {
   const pendientes = misPendientes(tareas, usuarioActual.dbId);
   const destino = rutaMisTareas(usuarioActual.rol);
   // En la pantalla donde ya están las tareas no hace falta repetirlo.
-  if (!pendientes.length || pathname === destino.split("?")[0]) return null;
+  if (!pendientes.length || pathname === destino.split("?")[0] || pathname.startsWith("/chat")) return null;
   const vencidas = pendientes.filter((t) => estaVencida(t, hoyISO())).length;
   return (
     <Link
@@ -38,8 +38,9 @@ export function FranjaTareas() {
   );
 }
 
-export function AvisosTareas() {
+export function AvisosTareas({ chatSinLeer = 0 }: { chatSinLeer?: number }) {
   const { usuarioActual, tareas, marcarTareasVistas, impersonando } = useApp();
+  const { pathname } = useLocation();
   const [panel, setPanel] = useState(false);
   /** Tareas nuevas cuyo aviso ya se cerró en esta sesión. */
   const [cerradas, setCerradas] = useState<Set<string>>(new Set());
@@ -52,7 +53,8 @@ export function AvisosTareas() {
   const hoy = hoyISO();
 
   // Contador en la pestaña del navegador.
-  const total = pendientes.length;
+  // El número de la pestaña suma lo pendiente y los mensajes sin leer.
+  const total = pendientes.length + chatSinLeer;
   useEffect(() => {
     const base = document.title.replace(/^\(\d+\) /, "");
     document.title = total ? `(${total}) ${base}` : base;
@@ -118,7 +120,8 @@ export function AvisosTareas() {
 
   return (
     <>
-      <button
+      {/* En el chat, el botón flotante taparía el de enviar: ahí la franja de arriba ya avisa. */}
+      {!pathname.startsWith("/chat") && <button
         onClick={() => setPanel((v) => !v)}
         aria-expanded={panel}
         aria-label={`Mis tareas pendientes: ${pendientes.length}${nuevas.length ? `, ${nuevas.length} sin ver` : ""}`}
@@ -129,7 +132,7 @@ export function AvisosTareas() {
         <span className="absolute -right-1 -top-1 flex h-6 min-w-6 items-center justify-center rounded-full bg-ink px-1.5 text-xs font-bold text-white">
           {pendientes.length}
         </span>
-      </button>
+      </button>}
 
       {panel && porMostrar.length === 0 && (
         <div

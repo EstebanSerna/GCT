@@ -9,6 +9,7 @@
 import { getPool } from "./db.mjs";
 import { fechaValida, hoyBogota, sumarDias } from "./fechas.mjs";
 import { esGerencia } from "./roles.mjs";
+import { actualizarTarjetasDeTarea } from "./chatBase.mjs";
 
 /** Quienes llevan bitácora: el equipo operativo (los mismos que marcan asistencia). */
 export const ROLES_BITACORA = ["contador", "auxiliar", "lider_equipo"];
@@ -252,6 +253,7 @@ async function avanzarTarea(db, empleado, tareaId, { finalizar = false, nota = "
     );
     await registrarEventoTarea(db, t.id, empleado.id, "estado", `${ESTADO_LABEL[t.estado]} → ${ESTADO_LABEL.en_progreso}`);
   }
+  await actualizarTarjetasDeTarea(db, t.id);
 }
 
 /** Lo que queda pendiente se vuelve una tarea de la misma persona (si es de un cliente). */

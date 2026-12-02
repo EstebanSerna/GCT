@@ -77,6 +77,7 @@ import {
   terminarHandler as terminarBitacoraHandler,
 } from "./bitacora.mjs";
 import { importarHandler as importarBitacoraHandler } from "./bitacoraImportar.mjs";
+import * as chat from "./chat.mjs";
 import { iniciarAvisos } from "./avisos.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -96,7 +97,7 @@ app.use(
         scriptSrc: ["'self'"],
         styleSrc: ["'self'", "https://fonts.googleapis.com", "'unsafe-inline'"],
         fontSrc: ["'self'", "https://fonts.gstatic.com"],
-        imgSrc: ["'self'", "data:"],
+        imgSrc: ["'self'", "data:", "blob:"],
         connectSrc: ["'self'", "https://api.gct.com.co"],
         objectSrc: ["'none'"],
         baseUri: ["'self'"],
@@ -233,6 +234,27 @@ api.post("/bitacora", requireAuth, crearBitacoraHandler);
 api.post("/bitacora/:id/terminar", requireAuth, terminarBitacoraHandler);
 api.patch("/bitacora/:id", requireAuth, editarBitacoraHandler);
 api.post("/bitacora/:id/anular", requireAuth, anularBitacoraHandler);
+
+// Chat interno: solo quien es parte de una conversación la lee (se valida en
+// cada handler); una sesión abierta «como» otra persona no entra.
+const enChat = [requireAuth, chat.prepararChat];
+const subidaChat = multer({ storage: multer.memoryStorage(), limits: { fileSize: MAXIMO_DOCUMENTO }, defParamCharset: "utf8" });
+api.get("/chat/personas", enChat, chat.personasHandler);
+api.get("/chat/resumen", enChat, chat.resumenHandler);
+api.get("/chat/buscar", enChat, chat.buscarHandler);
+api.post("/chat/directa", enChat, chat.abrirDirectaHandler);
+api.post("/chat/grupos", enChat, chat.crearGrupoHandler);
+api.post("/chat/conversaciones/:id/miembros", enChat, chat.agregarMiembrosHandler);
+api.get("/chat/conversaciones/:id/mensajes", enChat, chat.mensajesHandler);
+api.post("/chat/conversaciones/:id/mensajes", enChat, chat.enviarHandler);
+api.post("/chat/conversaciones/:id/archivo", enChat, subidaChat.single("archivo"), chat.enviarArchivoHandler);
+api.post("/chat/conversaciones/:id/leido", enChat, chat.leidoHandler);
+api.post("/chat/conversaciones/:id/escribiendo", enChat, chat.escribiendoHandler);
+api.post("/chat/conversaciones/:id/silenciar", enChat, chat.silenciarHandler);
+api.patch("/chat/mensajes/:id", enChat, chat.editarHandler);
+api.post("/chat/mensajes/:id/eliminar", enChat, chat.eliminarHandler);
+api.post("/chat/mensajes/:id/reaccion", enChat, chat.reaccionarHandler);
+api.get("/chat/mensajes/:id/archivo", enChat, chat.archivoHandler);
 
 // Notas y alertas de cada cliente.
 api.use("/notas", notas);

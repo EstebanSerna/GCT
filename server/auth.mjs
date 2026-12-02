@@ -108,15 +108,16 @@ export async function registroHandler(req, res) {
   res.status(201).json({ pendiente: false, token: session.token, employee: publicEmployee(employee) });
 }
 
-export async function crearSesion(employeeId) {
+export async function crearSesion(employeeId, { impersonada = false } = {}) {
   const db = getPool();
   const token = crypto.randomBytes(32).toString("hex");
   const expiresAt = new Date(Date.now() + SESSION_DAYS * 24 * 60 * 60 * 1000);
-  await db.query("INSERT INTO sessions (token, employee_id, expires_at) VALUES ($1, $2, $3)", [
-    token,
-    employeeId,
-    expiresAt,
-  ]);
+  if (impersonada) {
+    // Se marca para que el chat privado no se pueda leer «como» otra persona.
+    await db.query("INSERT INTO sessions (token, employee_id, expires_at, impersonada) VALUES ($1, $2, $3, true)", [token, employeeId, expiresAt]);
+  } else {
+    await db.query("INSERT INTO sessions (token, employee_id, expires_at) VALUES ($1, $2, $3)", [token, employeeId, expiresAt]);
+  }
   return { token };
 }
 

@@ -311,6 +311,61 @@ const MIGRATIONS = [
     creado_en TIMESTAMPTZ NOT NULL DEFAULT now()
   )`,
   `CREATE INDEX IF NOT EXISTS idx_bitacora_cambios ON bitacora_cambios (bitacora_id, id)`,
+  // Chat interno del equipo. Una sesión abierta «como» otra persona (auditoría
+  // del super admin) no puede leer sus conversaciones privadas.
+  `ALTER TABLE sessions ADD COLUMN IF NOT EXISTS impersonada BOOLEAN NOT NULL DEFAULT false`,
+  // Cada cambio de un mensaje (nuevo, editado, borrado, reacción) toma un número
+  // creciente: así el navegador pide solo «lo que cambió después del N».
+  `CREATE SEQUENCE IF NOT EXISTS chat_version_seq`,
+  `CREATE TABLE IF NOT EXISTS chat_conversaciones (
+    id SERIAL PRIMARY KEY,
+    tipo TEXT NOT NULL CHECK (tipo IN ('general','grupo','directa')),
+    nombre TEXT,
+    clave_directa TEXT UNIQUE,
+    creada_por INTEGER REFERENCES employees(id) ON DELETE SET NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    ultima_actividad TIMESTAMPTZ NOT NULL DEFAULT now()
+  )`,
+  `CREATE TABLE IF NOT EXISTS chat_miembros (
+    conversacion_id INTEGER NOT NULL REFERENCES chat_conversaciones(id) ON DELETE CASCADE,
+    employee_id INTEGER NOT NULL REFERENCES employees(id) ON DELETE CASCADE,
+    ultimo_leido INTEGER NOT NULL DEFAULT 0,
+    silenciada BOOLEAN NOT NULL DEFAULT false,
+    agregado_en TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (conversacion_id, employee_id)
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_chat_miembros_persona ON chat_miembros (employee_id)`,
+  `CREATE TABLE IF NOT EXISTS chat_mensajes (
+    id SERIAL PRIMARY KEY,
+    conversacion_id INTEGER NOT NULL REFERENCES chat_conversaciones(id) ON DELETE CASCADE,
+    autor_id INTEGER REFERENCES employees(id) ON DELETE SET NULL,
+    tipo TEXT NOT NULL DEFAULT 'texto' CHECK (tipo IN ('texto','archivo','tarea','cliente','sistema')),
+    texto TEXT NOT NULL DEFAULT '',
+    respuesta_a INTEGER REFERENCES chat_mensajes(id) ON DELETE SET NULL,
+    menciones INTEGER[] NOT NULL DEFAULT '{}',
+    archivo_key TEXT,
+    archivo_nombre TEXT,
+    archivo_mime TEXT,
+    archivo_bytes INTEGER,
+    tarea_id INTEGER REFERENCES tareas(id) ON DELETE SET NULL,
+    cliente_id INTEGER REFERENCES clientes(id) ON DELETE SET NULL,
+    editado_en TIMESTAMPTZ,
+    eliminado_en TIMESTAMPTZ,
+    eliminado_por INTEGER REFERENCES employees(id) ON DELETE SET NULL,
+    version INTEGER NOT NULL DEFAULT nextval('chat_version_seq'),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_chat_mensajes_conv ON chat_mensajes (conversacion_id, id)`,
+  `CREATE INDEX IF NOT EXISTS idx_chat_mensajes_version ON chat_mensajes (conversacion_id, version)`,
+  `CREATE TABLE IF NOT EXISTS chat_reacciones (
+    mensaje_id INTEGER NOT NULL REFERENCES chat_mensajes(id) ON DELETE CASCADE,
+    employee_id INTEGER NOT NULL REFERENCES employees(id) ON DELETE CASCADE,
+    emoji TEXT NOT NULL,
+    PRIMARY KEY (mensaje_id, employee_id, emoji)
+  )`,
+  // La conversación de todo el equipo existe siempre.
+  `INSERT INTO chat_conversaciones (tipo, nombre)
+   SELECT 'general', 'Equipo GCT' WHERE NOT EXISTS (SELECT 1 FROM chat_conversaciones WHERE tipo = 'general')`,
 ];
 
 export async function migrate({ logger = console } = {}) {

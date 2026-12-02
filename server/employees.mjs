@@ -187,7 +187,7 @@ export async function impersonarHandler(req, res) {
     return;
   }
 
-  const session = await crearSesion(objetivo.id);
+  const session = await crearSesion(objetivo.id, { impersonada: true });
   console.log(`[gct] ${req.employee.email} (super admin) inició sesión como ${objetivo.email} (${objetivo.rol}) para auditoría — token de vuelta al cerrar.`);
   res.json({ token: session.token, employee: publicEmployee(objetivo) });
 }

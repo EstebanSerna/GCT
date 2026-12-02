@@ -308,7 +308,7 @@ export default function Bitacora() {
         <Lock size={11} /> Solo la ves tú y la gerencia
       </p>
       <h1 className="mt-1 font-display text-3xl font-semibold text-ink">Mi bitácora</h1>
-      <p className="mt-2 text-sm text-ash">Anota qué hiciste, en qué empresa y cuánto tiempo. Reemplaza el cuadro de Excel del cronograma diario.</p>
+      <p className="mt-2 text-sm text-ash">Anota qué hiciste, en qué empresa y cuánto tiempo.</p>
 
       <div className="mt-5 flex items-center gap-2">
         <button type="button" aria-label="Día anterior" className="rounded-full border border-ink/15 p-2 text-ash hover:text-ink" onClick={() => setFecha(sumarDiasLocal(fecha, -1))}>

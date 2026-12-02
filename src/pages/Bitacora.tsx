@@ -2,7 +2,7 @@
 // propia persona y la gerencia (la líder de equipo no ve la de nadie).
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { AlertTriangle, ChevronLeft, ChevronRight, Clock, Pencil, Play, Plus, Square, Trash2, Lock } from "lucide-react";
+import { AlertTriangle, ChevronLeft, ChevronRight, Clock, Pencil, Play, Plus, Square, Trash2 } from "lucide-react";
 import { useApp } from "../context/AppContext";
 import { api, ApiError, type ApiBloque, type OpcionesBitacora, type ResumenJornada } from "../lib/api";
 import { duracion, fechaLarga, hoyLocal } from "../lib/bitacora";
@@ -304,10 +304,7 @@ export default function Bitacora() {
 
   return (
     <div className="mx-auto max-w-3xl px-5 py-8 sm:px-8 sm:py-10">
-      <p className="flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-wider text-ash">
-        <Lock size={11} /> Solo la ves tú y la gerencia
-      </p>
-      <h1 className="mt-1 font-display text-3xl font-semibold text-ink">Mi bitácora</h1>
+      <h1 className="font-display text-3xl font-semibold text-ink">Mi bitácora</h1>
       <p className="mt-2 text-sm text-ash">Anota qué hiciste, en qué empresa y cuánto tiempo.</p>
 
       <div className="mt-5 flex items-center gap-2">

@@ -22,7 +22,7 @@ export function FranjaTareas() {
   const pendientes = misPendientes(tareas, usuarioActual.dbId);
   const destino = rutaMisTareas(usuarioActual.rol);
   // En la pantalla donde ya están las tareas no hace falta repetirlo.
-  if (!pendientes.length || pathname === destino.split("?")[0] || pathname.startsWith("/chat")) return null;
+  if (!pendientes.length || pathname === destino.split("?")[0]) return null;
   const vencidas = pendientes.filter((t) => estaVencida(t, hoyISO())).length;
   return (
     <Link
@@ -38,9 +38,8 @@ export function FranjaTareas() {
   );
 }
 
-export function AvisosTareas({ chatSinLeer = 0 }: { chatSinLeer?: number }) {
+export function AvisosTareas({ chatSinLeer = 0, conChat = false }: { chatSinLeer?: number; conChat?: boolean }) {
   const { usuarioActual, tareas, marcarTareasVistas, impersonando } = useApp();
-  const { pathname } = useLocation();
   const [panel, setPanel] = useState(false);
   /** Tareas nuevas cuyo aviso ya se cerró en esta sesión. */
   const [cerradas, setCerradas] = useState<Set<string>>(new Set());
@@ -120,25 +119,24 @@ export function AvisosTareas({ chatSinLeer = 0 }: { chatSinLeer?: number }) {
 
   return (
     <>
-      {/* En el chat, el botón flotante taparía el de enviar: ahí la franja de arriba ya avisa. */}
-      {!pathname.startsWith("/chat") && <button
+      <button
         onClick={() => setPanel((v) => !v)}
         aria-expanded={panel}
         aria-label={`Mis tareas pendientes: ${pendientes.length}${nuevas.length ? `, ${nuevas.length} sin ver` : ""}`}
-        className="fixed bottom-5 right-5 z-40 flex h-14 w-14 items-center justify-center rounded-full bg-magenta text-white shadow-xl shadow-magenta/30 hover:bg-magenta-deep"
+        className={`fixed right-5 z-40 flex h-14 w-14 items-center justify-center rounded-full bg-magenta text-white shadow-xl shadow-magenta/30 hover:bg-magenta-deep ${conChat ? "bottom-24" : "bottom-5"}`}
       >
         {nuevas.length > 0 && <span className="absolute inset-0 animate-ping rounded-full bg-magenta opacity-40" aria-hidden />}
         <Bell size={22} className="relative" />
         <span className="absolute -right-1 -top-1 flex h-6 min-w-6 items-center justify-center rounded-full bg-ink px-1.5 text-xs font-bold text-white">
           {pendientes.length}
         </span>
-      </button>}
+      </button>
 
       {panel && porMostrar.length === 0 && (
         <div
           role="dialog"
           aria-label="Mis tareas pendientes"
-          className="fixed bottom-24 right-4 z-40 flex max-h-[70vh] w-[min(24rem,calc(100vw-2rem))] flex-col rounded-2xl border border-ink/10 bg-paper shadow-2xl"
+          className={`fixed right-4 z-40 flex max-h-[70vh] w-[min(24rem,calc(100vw-2rem))] flex-col rounded-2xl border border-ink/10 bg-paper shadow-2xl ${conChat ? "bottom-40" : "bottom-24"}`}
         >
           <div className="flex items-center justify-between border-b border-ink/10 px-4 py-3">
             <p className="font-display text-base font-semibold text-ink">Tienes {cuantas(pendientes.length)} por hacer</p>

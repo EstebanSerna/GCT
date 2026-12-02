@@ -205,6 +205,11 @@ function avisarNovedades(antes: ApiConversacion[], ahora: ApiConversacion[]) {
   const algunaSinVer = nuevas.filter((c) => !(visibles && pantallaAbierta && c.id === conversacionActiva));
   if (!algunaSinVer.length) return;
   tono();
+  // La burbuja flotante muestra un aviso con lo que llegó.
+  for (const c of algunaSinVer.slice(0, 3)) {
+    const u = c.ultimoMensaje!;
+    window.dispatchEvent(new CustomEvent<AvisoChat>("gct-chat-nuevo", { detail: { conversacionId: c.id, autorId: u.autorId, titulo: c.tipo === "directa" ? nombreCorto(u.autorNombre) : (c.nombre ?? "Chat"), quien: c.tipo === "directa" ? "" : nombreCorto(u.autorNombre), texto: u.texto } }));
+  }
   if (visibles || typeof Notification === "undefined" || Notification.permission !== "granted") return;
   for (const c of algunaSinVer.slice(0, 3)) {
     const u = c.ultimoMensaje!;
@@ -220,6 +225,14 @@ function avisarNovedades(antes: ApiConversacion[], ahora: ApiConversacion[]) {
       /* algunos celulares no permiten este tipo de aviso */
     }
   }
+}
+
+export interface AvisoChat {
+  conversacionId: number;
+  autorId: number | null;
+  titulo: string;
+  quien: string;
+  texto: string;
 }
 
 export async function refrescarChat() {
@@ -241,7 +254,7 @@ export async function refrescarChat() {
 function programar() {
   window.clearTimeout(temporizador);
   const visible = document.visibilityState === "visible";
-  const espera = !visible ? 30_000 : pantallaAbierta ? 4_000 : 15_000;
+  const espera = !visible ? 30_000 : pantallaAbierta ? 3_000 : 6_000;
   temporizador = window.setTimeout(async () => {
     if (usuarios > 0) {
       await refrescarChat();

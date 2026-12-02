@@ -20,6 +20,7 @@ interface Props {
   respondiendo: ApiMensajeChat | null;
   editando: ApiMensajeChat | null;
   puedeCrearTareas: boolean;
+  compacto?: boolean;
   alCancelar: () => void;
   alEnviar: (texto: string, menciones: number[]) => void;
   alEnviarArchivos: (archivos: File[], texto: string) => void;
@@ -291,7 +292,7 @@ export function Composer(p: Props) {
           <Send size={18} className="translate-x-px" />
         </button>
       </div>
-      <p className="mt-1 hidden px-2 text-[10px] text-ash md:block">Enter envía · Shift + Enter hace un salto de línea · @ menciona a alguien · arrastra o pega archivos e imágenes</p>
+      {!p.compacto && <p className="mt-1 hidden px-2 text-[10px] text-ash md:block">Enter envía · Shift + Enter hace un salto de línea · @ menciona a alguien · arrastra o pega archivos e imágenes</p>}
     </div>
   );
 }

@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, Bell, BellOff, ChevronDown, Download, Info, Loader2, X } from "lucide-react";
 import { useApp } from "../../context/AppContext";
@@ -26,9 +27,13 @@ interface Props {
   enLinea: number[];
   irA: number | null;
   alVolver: () => void;
+  /** En la ventana pequeña siempre hay botón de volver. */
+  compacto?: boolean;
+  /** Botones extra a la derecha del encabezado (agrandar, cerrar…). */
+  acciones?: ReactNode;
 }
 
-export function Hilo({ conv, personas, enLinea, irA, alVolver }: Props) {
+export function Hilo({ conv, personas, enLinea, irA, alVolver, compacto = false, acciones }: Props) {
   const { usuarioActual } = useApp();
   const yoId = usuarioActual!.dbId!;
   const esGerencia = usuarioActual!.rol === "gerente" || usuarioActual!.rol === "super_admin";
@@ -351,7 +356,7 @@ export function Hilo({ conv, personas, enLinea, irA, alVolver }: Props) {
   return (
     <div className="flex h-full min-h-0 flex-col">
       <header className="flex shrink-0 items-center gap-3 border-b border-ink/10 bg-white px-3 py-2.5">
-        <button type="button" onClick={alVolver} className="rounded-full p-2 text-ash hover:bg-paper md:hidden" aria-label="Volver a los chats"><ArrowLeft size={20} /></button>
+        <button type="button" onClick={alVolver} className={`rounded-full p-2 text-ash hover:bg-paper ${compacto ? "" : "md:hidden"}`} aria-label="Volver a los chats"><ArrowLeft size={20} /></button>
         <button type="button" onClick={() => conv.tipo !== "directa" && setModal("info")} className="flex min-w-0 flex-1 items-center gap-3 text-left" disabled={conv.tipo === "directa"}>
           {conv.tipo === "directa" ? <Avatar persona={otra} tam={40} enLinea={!!otra && otra.id !== yoId && enLinea.includes(otra.id)} /> : <AvatarGrupo tam={40} general={conv.tipo === "general"} />}
           <span className="min-w-0">
@@ -363,6 +368,7 @@ export function Hilo({ conv, personas, enLinea, irA, alVolver }: Props) {
           {conv.silenciada ? <BellOff size={18} /> : <Bell size={18} />}
         </button>
         {conv.tipo !== "directa" && <button type="button" onClick={() => setModal("info")} className="rounded-full p-2 text-ash hover:bg-paper" aria-label="Información del grupo" title="Quiénes están"><Info size={18} /></button>}
+        {acciones}
       </header>
 
       <div className="relative min-h-0 flex-1">
@@ -456,6 +462,7 @@ export function Hilo({ conv, personas, enLinea, irA, alVolver }: Props) {
         respondiendo={respondiendo}
         editando={editando}
         puedeCrearTareas={puedeCrearTareas}
+        compacto={compacto}
         alCancelar={() => { setRespondiendo(null); setEditando(null); }}
         alEnviar={enviarTexto}
         alEnviarArchivos={enviarArchivos}

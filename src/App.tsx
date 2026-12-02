@@ -23,7 +23,6 @@ import Bitacora from "./pages/Bitacora";
 import BitacoraEquipo from "./pages/BitacoraEquipo";
 import ImportarHistorial from "./pages/ImportarHistorial";
 import Seguimiento from "./pages/Seguimiento";
-import Chat from "./pages/Chat";
 import PortalClienteLogin from "./pages/PortalClienteLogin";
 import PortalClienteInicio from "./pages/PortalClienteInicio";
 import Privacidad from "./pages/Privacidad";
@@ -71,8 +70,8 @@ function Rutas() {
       <Route path="/bitacora" element={<Protegida roles={["contador", "auxiliar", "lider_equipo"]}><Bitacora /></Protegida>} />
       <Route path="/bitacora-equipo" element={<Protegida roles={["gerente", "super_admin"]}><BitacoraEquipo /></Protegida>} />
       <Route path="/bitacora-equipo/importar" element={<Protegida roles={["gerente", "super_admin"]}><ImportarHistorial /></Protegida>} />
-      <Route path="/chat" element={<Protegida><Chat /></Protegida>} />
-      <Route path="/chat/:id" element={<Protegida><Chat /></Protegida>} />
+      {/* El chat ahora es una burbuja flotante; los enlaces viejos vuelven al inicio. */}
+      <Route path="/chat/*" element={<Navigate to="/" replace />} />
       <Route path="/seguimiento" element={<Protegida roles={["gerente", "super_admin", "lider_equipo"]}><Seguimiento /></Protegida>} />
       <Route path="/contabilidad" element={<Protegida><ContabilidadEmpresas /></Protegida>} />
       {/* El token se sube dentro de cada cliente. */}

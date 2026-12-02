@@ -9,8 +9,7 @@ import { cuandoEs, ESTADO_ALERTA, ordenarNotas, porAtender } from "../lib/notas"
 export function FranjaAlertas() {
   const { usuarioActual, notas } = useApp();
   const { pathname } = useLocation();
-  // En el chat se le deja todo el alto a la conversación.
-  if (!usuarioActual || pathname === "/alertas" || pathname.startsWith("/chat")) return null;
+  if (!usuarioActual || pathname === "/alertas") return null;
   const mias = notas.filter(
     (n) =>
       porAtender(n) &&

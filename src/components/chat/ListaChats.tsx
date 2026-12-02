@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import type { ReactNode } from "react";
 import { Bell, BellOff, BellRing, Loader2, MessageSquarePlus, Search, Volume2, VolumeX, X } from "lucide-react";
 import { chatApi, etiquetaLista, guardarSonido, nombreCorto, sonidoActivo, tituloDe } from "../../lib/chat";
 import type { ApiConversacion, ApiPersonaChat, ResultadoBusqueda } from "../../lib/chat";
@@ -19,9 +20,10 @@ interface Props {
   alElegir: (id: number) => void;
   alNuevo: () => void;
   alIrAMensaje: (conversacionId: number, mensajeId: number) => void;
+  acciones?: ReactNode;
 }
 
-export function ListaChats({ conversaciones, personas, enLinea, yoId, activaId, cargando, alElegir, alNuevo, alIrAMensaje }: Props) {
+export function ListaChats({ conversaciones, personas, enLinea, yoId, activaId, cargando, alElegir, alNuevo, alIrAMensaje, acciones }: Props) {
   const [q, setQ] = useState("");
   const [filtro, setFiltro] = useState<Filtro>("todos");
   const [encontrados, setEncontrados] = useState<ResultadoBusqueda[] | null>(null);
@@ -61,8 +63,8 @@ export function ListaChats({ conversaciones, personas, enLinea, yoId, activaId, 
   return (
     <div className="flex h-full min-h-0 flex-col bg-white">
       <div className="shrink-0 space-y-3 border-b border-ink/10 px-4 pb-3 pt-4">
-        <div className="flex items-center justify-between">
-          <h1 className="font-display text-xl font-semibold text-ink">Chat del equipo</h1>
+        <div className="flex items-center justify-between gap-2">
+          <h1 className="min-w-0 truncate font-display text-lg font-semibold text-ink">Chat del equipo</h1>
           <div className="flex items-center gap-1">
             <button
               type="button"
@@ -73,9 +75,10 @@ export function ListaChats({ conversaciones, personas, enLinea, yoId, activaId, 
             >
               {sonido ? <Volume2 size={18} /> : <VolumeX size={18} />}
             </button>
-            <button type="button" onClick={alNuevo} className="flex items-center gap-1.5 rounded-full bg-magenta px-3 py-2 text-xs font-semibold text-white shadow hover:bg-magenta-deep" title="Nuevo mensaje o grupo">
-              <MessageSquarePlus size={15} /> Nuevo
+            <button type="button" onClick={alNuevo} className="flex items-center gap-1.5 rounded-full bg-magenta p-2 text-white shadow hover:bg-magenta-deep" title="Nuevo mensaje o grupo" aria-label="Nuevo mensaje o grupo">
+              <MessageSquarePlus size={18} />
             </button>
+            {acciones}
           </div>
         </div>
         <label className="relative block">

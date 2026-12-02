@@ -1,7 +1,7 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import type { ReactNode } from "react";
-import { NavLink, useLocation, useNavigate } from "react-router-dom";
-import { Menu, X, Fingerprint, ShieldCheck, CalendarDays, Users, Eye, ListChecks, BookOpen, Bell, UserCog, NotebookPen, ClipboardList, Gauge, MessageCircle } from "lucide-react";
+import { NavLink, useNavigate } from "react-router-dom";
+import { Menu, X, Fingerprint, ShieldCheck, CalendarDays, Users, Eye, ListChecks, BookOpen, Bell, UserCog, NotebookPen, ClipboardList, Gauge } from "lucide-react";
 import { useApp } from "../context/AppContext";
 import logo from "../assets/logo-mark.png";
 import { RingMark } from "./Stamp";
@@ -10,6 +10,7 @@ import { misPendientes } from "../lib/tareas";
 import { porAtender } from "../lib/notas";
 import { FranjaAlertas } from "./AvisosNotas";
 import { useChat } from "../lib/chat";
+import { ChatFlotante } from "./chat/ChatFlotante";
 
 const ROL_LABEL: Record<string, string> = {
   super_admin: "Super admin",
@@ -22,18 +23,9 @@ const ROL_LABEL: Record<string, string> = {
 export function Shell({ children }: { children: ReactNode }) {
   const { usuarioActual, cerrarSesion, impersonando, salirDeImpersonacion, tareas, notas } = useApp();
   const navigate = useNavigate();
-  const { pathname } = useLocation();
   const [menuAbierto, setMenuAbierto] = useState(false);
   // El chat es privado: no funciona al entrar «como» otra persona.
   const chat = useChat(!impersonando);
-  const enChat = pathname.startsWith("/chat");
-
-  // Un aviso del sistema operativo lleva a la conversación.
-  useEffect(() => {
-    const abrir = (e: Event) => navigate(`/chat/${(e as CustomEvent<number>).detail}`);
-    window.addEventListener("gct-abrir-chat", abrir);
-    return () => window.removeEventListener("gct-abrir-chat", abrir);
-  }, [navigate]);
 
   if (!usuarioActual) return <>{children}</>;
 
@@ -108,21 +100,6 @@ export function Shell({ children }: { children: ReactNode }) {
         >
           <RingMark /> Mis tareas
           {contador}
-        </NavLink>
-      )}
-      {!impersonando && (
-        <NavLink
-          to="/chat"
-          onClick={() => setMenuAbierto(false)}
-          className={({ isActive }) => `${linkBase} ${isActive ? linkActive : linkIdle}`}
-        >
-          <MessageCircle size={14} /> Chat del equipo
-          {chat.noLeidos > 0 && (
-            <span className="ml-auto flex h-5 min-w-5 items-center justify-center rounded-full bg-white px-1.5 text-[11px] font-bold text-magenta-deep">
-              {chat.noLeidos > 99 ? "99+" : chat.noLeidos}
-              <span className="sr-only"> mensajes sin leer</span>
-            </span>
-          )}
         </NavLink>
       )}
       {(esGerenteOMas || esLiderEquipo) && (
@@ -249,7 +226,7 @@ export function Shell({ children }: { children: ReactNode }) {
   );
 
   return (
-    <div className={`flex flex-col md:flex-row ${enChat ? "h-dvh overflow-hidden" : "min-h-screen"} ${impersonando ? "pt-9" : ""}`}>
+    <div className={`flex flex-col md:flex-row min-h-screen ${impersonando ? "pt-9" : ""}`}>
       {impersonando && (
         <div className="fixed inset-x-0 top-0 z-[60] flex flex-wrap items-center justify-center gap-x-3 gap-y-1 bg-magenta px-4 py-2 text-center text-xs font-medium text-white shadow-md">
           <span className="flex items-center gap-1.5">
@@ -298,15 +275,17 @@ export function Shell({ children }: { children: ReactNode }) {
         {perfil}
       </aside>
 
-      <main className={`min-w-0 flex-1 bg-paper ${enChat ? "flex min-h-0 flex-col overflow-hidden" : "overflow-y-auto"}`}>
+      <main className="min-w-0 flex-1 overflow-y-auto bg-paper">
         <FranjaTareas />
         <FranjaAlertas />
-        {enChat ? <div className="min-h-0 flex-1">{children}</div> : children}
+        {children}
         {/* Espacio para que el botón flotante no tape lo último de la página. */}
-        {porHacer > 0 && !enChat && <div className="h-20" aria-hidden />}
+        {porHacer > 0 && <div className="h-20" aria-hidden />}
       </main>
       {/* La clave reinicia los avisos al cambiar de cuenta. */}
-      <AvisosTareas key={usuarioActual.id} chatSinLeer={chat.noLeidos} />
+      <AvisosTareas key={usuarioActual.id} chatSinLeer={chat.noLeidos} conChat={!impersonando} />
+      {/* El chat es privado: no existe al entrar «como» otra persona. */}
+      {!impersonando && <ChatFlotante key={`chat-${usuarioActual.id}`} />}
     </div>
   );
 }

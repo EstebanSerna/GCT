@@ -23,8 +23,8 @@ const SELECT_ALERTAS = `
   SELECT n.id, n.titulo, n.avisar_a, n.alerta_dias_antes, n.alerta_atendida_en,
          to_char(n.alerta_fecha, 'YYYY-MM-DD') AS alerta_fecha_txt,
          c.nombre AS cliente_nombre, c.responsable_id, c.revisor_id,
-         er.coordinador_id AS responsable_coordinador_id,
-         ev.coordinador_id AS revisor_coordinador_id
+         er.coordinador_id AS responsable_coordinador_id, er.reservada AS responsable_reservada,
+         ev.coordinador_id AS revisor_coordinador_id, ev.reservada AS revisor_reservada
   FROM cliente_notas n
   JOIN clientes c ON c.id = n.cliente_id
   LEFT JOIN employees er ON er.id = c.responsable_id

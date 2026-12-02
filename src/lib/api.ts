@@ -21,6 +21,8 @@ export interface ApiEmpleado {
   coordinadorId: number | null;
   /** Autorizado para editar datos de clientes (el super admin siempre). */
   editaClientes?: boolean;
+  /** Perfil reservado: solo la gerencia lo ve y lo supervisa. */
+  reservada?: boolean;
 }
 
 // El propio empleado nunca ve distancia/rango de la oficina — eso es solo
@@ -437,7 +439,7 @@ export const api = {
 
   actualizarEmpleado(
     id: number,
-    input: { activo?: boolean; rol?: Exclude<Rol, "super_admin">; password?: string; coordinadorId?: number | null; editaClientes?: boolean }
+    input: { activo?: boolean; rol?: Exclude<Rol, "super_admin">; password?: string; coordinadorId?: number | null; editaClientes?: boolean; reservada?: boolean }
   ) {
     return request<{ employee: ApiEmpleado }>(`/api/employees/${id}`, {
       method: "PATCH",

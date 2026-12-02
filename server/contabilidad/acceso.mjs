@@ -2,6 +2,8 @@
 // - Gerente y super admin: todos los clientes.
 // - Responsable (digita) y revisor del cliente: ese cliente.
 // - Líder de equipo: todos los clientes activos, para repartirlos entre su equipo.
+// - Excepción: si el responsable o el revisor es un perfil reservado, el cliente
+//   es solo de la gerencia y de esa persona (ni la líder lo ve).
 // Contabilizar, reversar y cambiar el plan de cuentas exige no ser auxiliar.
 import { getPool } from "../db.mjs";
 import { ErrorContable } from "./comun.mjs";
@@ -10,8 +12,8 @@ const esGerenteOMas = (e) => e.rol === "gerente" || e.rol === "super_admin";
 
 const SELECT_EMPRESA = `
   SELECT c.id, c.nombre, c.nit, c.responsable_id, c.revisor_id, c.retirado_en,
-         er.coordinador_id AS responsable_coordinador_id,
-         ev.coordinador_id AS revisor_coordinador_id
+         er.coordinador_id AS responsable_coordinador_id, er.reservada AS responsable_reservada,
+         ev.coordinador_id AS revisor_coordinador_id, ev.reservada AS revisor_reservada
   FROM clientes c
   LEFT JOIN employees er ON er.id = c.responsable_id
   LEFT JOIN employees ev ON ev.id = c.revisor_id`;
@@ -20,6 +22,8 @@ export function puedeAcceder(employee, fila) {
   if (esGerenteOMas(employee)) return true;
   // Un cliente retirado solo lo consulta gerencia.
   if (fila.retirado_en) return false;
+  const asignado = fila.responsable_id === employee.id || fila.revisor_id === employee.id;
+  if (fila.responsable_reservada === true || fila.revisor_reservada === true) return asignado;
   if (employee.rol === "lider_equipo") return true;
   return fila.responsable_id === employee.id || fila.revisor_id === employee.id;
 }

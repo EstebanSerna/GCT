@@ -11,7 +11,7 @@
 // de versión creciente y el navegador pide solo lo posterior al último que vio.
 import { randomBytes } from "node:crypto";
 import { getPool } from "./db.mjs";
-import { esGerencia } from "./roles.mjs";
+import { esGerencia, puedeVerPerfil } from "./roles.mjs";
 import { leerArchivo, subirArchivo, urlDescarga } from "./storage.mjs";
 import { SELECT_TAREA, puedeVer as puedeVerTarea } from "./tareas.mjs";
 import { puedeAcceder as puedeAccederCliente } from "./contabilidad/acceso.mjs";
@@ -55,7 +55,7 @@ export async function prepararChat(req, res, next) {
       return;
     }
     presencia.set(req.employee.id, Date.now());
-    if (!yaEnGeneral.has(req.employee.id)) {
+    if (!req.employee.reservada && !yaEnGeneral.has(req.employee.id)) {
       await asegurarGeneral(db, req.employee.id);
       yaEnGeneral.add(req.employee.id);
     }
@@ -85,9 +85,21 @@ async function conversacionDeLaRuta(req, res, db) {
   return conversacion;
 }
 
-async function personasActivas(db) {
-  const { rows } = await db.query("SELECT id, nombre, iniciales, rol, foto_base64 FROM employees WHERE activo = true AND rol IS NOT NULL ORDER BY nombre ASC");
+/** El equipo del chat general: los perfiles reservados no son parte de él. */
+async function personasActivas(db, { conReservadas = false } = {}) {
+  const { rows } = await db.query(
+    `SELECT id, nombre, iniciales, rol, foto_base64, reservada FROM employees WHERE activo = true AND rol IS NOT NULL ${conReservadas ? "" : "AND reservada = false"} ORDER BY nombre ASC`
+  );
   return rows;
+}
+
+/** Quién está en línea, sin delatar a los perfiles reservados ante quien no es gerencia. */
+async function enLineaPara(db, yo) {
+  const ids = enLinea();
+  if (esGerencia(yo) || !ids.length) return ids;
+  const { rows } = await db.query("SELECT id FROM employees WHERE reservada = true AND id = ANY($1)", [ids]);
+  const ocultos = new Set(rows.map((r) => r.id));
+  return ids.filter((id) => !ocultos.has(id) || id === yo.id);
 }
 
 function resumenTexto(m) {
@@ -189,9 +201,11 @@ const SELECT_MENSAJE = "SELECT m.*, a.nombre AS autor_nombre FROM chat_mensajes 
 
 /** GET /api/chat/personas — quién hay en el equipo (con foto, para los avatares). */
 export async function personasHandler(req, res) {
-  const filas = await personasActivas(getPool());
+  const yo = req.employee;
+  // Quien es reservada solo conoce a la gerencia; al resto no se le muestra una persona reservada.
+  const filas = (await personasActivas(getPool(), { conReservadas: true })).filter((p) => puedeVerPerfil(yo, p) && (!yo.reservada || p.id === yo.id || esGerencia(p)));
   res.json({
-    personas: filas.map((p) => ({ id: p.id, nombre: p.nombre, iniciales: p.iniciales, rol: p.rol, fotoBase64: p.foto_base64 ?? null, reservada: !puedeContactar(req.employee, p) })),
+    personas: filas.map((p) => ({ id: p.id, nombre: p.nombre, iniciales: p.iniciales, rol: p.rol, fotoBase64: p.foto_base64 ?? null, reservada: !puedeContactar(yo, p) })),
   });
 }
 
@@ -204,8 +218,9 @@ export async function resumenHandler(req, res) {
             (SELECT COUNT(*)::int FROM chat_mensajes x WHERE x.conversacion_id = c.id AND x.id > m.ultimo_leido AND x.autor_id IS DISTINCT FROM $1 AND x.eliminado_en IS NULL AND x.tipo <> 'sistema') AS no_leidos,
             (SELECT COUNT(*)::int FROM chat_mensajes x WHERE x.conversacion_id = c.id AND x.id > m.ultimo_leido AND x.autor_id IS DISTINCT FROM $1 AND x.eliminado_en IS NULL AND $1 = ANY(x.menciones)) AS menciones
      FROM chat_conversaciones c JOIN chat_miembros m ON m.conversacion_id = c.id AND m.employee_id = $1
+     WHERE NOT (c.tipo = 'general' AND $2::boolean)
      ORDER BY c.ultima_actividad DESC`,
-    [yo]
+    [yo, req.employee.reservada === true]
   );
   const ids = conversaciones.map((c) => c.id);
   const ultimos = new Map();
@@ -249,7 +264,7 @@ export async function resumenHandler(req, res) {
   res.json({
     conversaciones: lista,
     noLeidos: lista.filter((c) => !c.silenciada).reduce((s, c) => s + c.noLeidos, 0),
-    enLinea: enLinea(),
+    enLinea: await enLineaPara(db, req.employee),
     ahora: new Date().toISOString(),
   });
 }
@@ -262,7 +277,7 @@ export async function abrirDirectaHandler(req, res) {
     return;
   }
   const db = getPool();
-  const { rows } = await db.query("SELECT id, rol FROM employees WHERE id = $1 AND activo = true AND rol IS NOT NULL", [personaId]);
+  const { rows } = await db.query("SELECT id, rol, reservada FROM employees WHERE id = $1 AND activo = true AND rol IS NOT NULL", [personaId]);
   if (!rows[0]) {
     res.status(404).json({ error: "Esa persona no está activa en la plataforma." });
     return;
@@ -287,7 +302,7 @@ export async function crearGrupoHandler(req, res) {
   }
   const pedidos = Array.isArray(req.body?.miembros) ? [...new Set(req.body.miembros.map(Number).filter(Number.isInteger))] : [];
   const db = getPool();
-  const { rows: validos } = await db.query("SELECT id, nombre, rol FROM employees WHERE id = ANY($1) AND activo = true AND rol IS NOT NULL", [pedidos]);
+  const { rows: validos } = await db.query("SELECT id, nombre, rol, reservada FROM employees WHERE id = ANY($1) AND activo = true AND rol IS NOT NULL", [pedidos]);
   if (validos.some((p) => !puedeContactar(req.employee, p))) {
     res.status(403).json({ error: "Esa persona no se puede sumar a un grupo." });
     return;
@@ -320,7 +335,7 @@ export async function agregarMiembrosHandler(req, res) {
     return;
   }
   const pedidos = Array.isArray(req.body?.ids) ? [...new Set(req.body.ids.map(Number).filter(Number.isInteger))] : [];
-  const { rows: validos } = await db.query("SELECT id, nombre, rol FROM employees WHERE id = ANY($1) AND activo = true AND rol IS NOT NULL", [pedidos]);
+  const { rows: validos } = await db.query("SELECT id, nombre, rol, reservada FROM employees WHERE id = ANY($1) AND activo = true AND rol IS NOT NULL", [pedidos]);
   if (validos.some((p) => !puedeContactar(req.employee, p))) {
     res.status(403).json({ error: "Esa persona no se puede sumar a un grupo." });
     return;
@@ -390,7 +405,7 @@ export async function mensajesHandler(req, res) {
       .filter(([clave, t]) => clave.startsWith(`${conversacion.id}:`) && Date.now() - t < ESCRIBIENDO_MS)
       .map(([clave]) => Number(clave.split(":")[1]))
       .filter((id) => id !== req.employee.id),
-    enLinea: enLinea(),
+    enLinea: await enLineaPara(db, req.employee),
   });
 }
 

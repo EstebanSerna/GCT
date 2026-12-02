@@ -269,6 +269,28 @@ function FilaEmpleado({
     }
   }
 
+  async function cambiarReservada() {
+    const marcar = !emp.reservada;
+    const nombre = formatoNombre(emp.nombre);
+    const aviso = marcar
+      ? `¿Dejar a ${nombre} como perfil reservado?
+
+Solo la gerencia la verá y le asignará trabajo. No aparecerá en el equipo, en el chat general ni para ninguna líder, y se le quitará su líder actual.`
+      : `¿Quitar el perfil reservado a ${nombre}?
+
+Volverá a verse como parte del equipo (chat general, listas y supervisión de una líder).`;
+    if (!window.confirm(aviso)) return;
+    setOcupado(true);
+    try {
+      const { employee } = await api.actualizarEmpleado(emp.id, { reservada: marcar });
+      onCambiado(employee);
+    } catch (err) {
+      window.alert(err instanceof ApiError ? err.message : "No se pudo cambiar el perfil.");
+    } finally {
+      setOcupado(false);
+    }
+  }
+
   async function resetPassword() {
     const nueva = window.prompt(
       `Nueva contraseña para ${emp.nombre}\n(mínimo 8 caracteres, con mayúscula, minúscula, número y símbolo):`
@@ -315,7 +337,7 @@ function FilaEmpleado({
         </div>
       </div>
       <div className="flex max-w-full flex-wrap items-center justify-end gap-1.5">
-        {puedeAsignarCoordinador && opcionesCoordinador.length > 0 && (
+        {puedeAsignarCoordinador && opcionesCoordinador.length > 0 && !emp.reservada && (
           <div className="relative">
             <button
               onClick={() => setMostrarCoordinador((v) => !v)}
@@ -365,6 +387,20 @@ function FilaEmpleado({
             <option value="lider_equipo">Líder de equipo</option>
             <option value="gerente">Gerente</option>
           </select>
+        )}
+        {emp.rol && emp.rol !== "super_admin" && emp.rol !== "gerente" && (
+          <button
+            type="button"
+            onClick={cambiarReservada}
+            disabled={ocupado}
+            aria-pressed={emp.reservada === true}
+            className={`rounded-full border px-2.5 py-1 text-[11px] font-semibold disabled:opacity-50 ${
+              emp.reservada ? "border-magenta/40 bg-magenta/10 text-magenta-deep" : "border-ink/15 bg-white text-ash hover:border-magenta/40 hover:text-magenta-deep"
+            }`}
+            title="Perfil reservado: solo la gerencia lo ve, lo supervisa y le asigna trabajo"
+          >
+            {emp.reservada ? "🔒 Perfil reservado" : "Perfil normal"}
+          </button>
         )}
         {emp.activo && emp.rol && emp.rol !== "super_admin" && (
           <button

@@ -22,8 +22,8 @@ const SELECT_NOTA = `
   SELECT n.*, c.retirado_en, to_char(n.alerta_fecha, 'YYYY-MM-DD') AS alerta_fecha_txt,
          to_char(n.alerta_base, 'YYYY-MM-DD') AS alerta_base_txt,
          c.nombre AS cliente_nombre, c.responsable_id, c.revisor_id,
-         er.coordinador_id AS responsable_coordinador_id,
-         ev.coordinador_id AS revisor_coordinador_id,
+         er.coordinador_id AS responsable_coordinador_id, er.reservada AS responsable_reservada,
+         ev.coordinador_id AS revisor_coordinador_id, ev.reservada AS revisor_reservada,
          ec.nombre AS creada_por_nombre,
          u.detalle AS ultima_detalle, u.creado_en AS ultima_en, ua.nombre AS ultima_por,
          to_char(u.fecha_alerta, 'YYYY-MM-DD') AS ultima_fecha
@@ -112,8 +112,8 @@ async function notaConAcceso(db, req) {
 async function clienteConAcceso(db, req) {
   const id = idDe(req.params.clienteId, "Cliente inválido.");
   const { rows } = await db.query(
-    `SELECT c.id, c.responsable_id, c.revisor_id, c.retirado_en, er.coordinador_id AS responsable_coordinador_id,
-            ev.coordinador_id AS revisor_coordinador_id
+    `SELECT c.id, c.responsable_id, c.revisor_id, c.retirado_en, er.coordinador_id AS responsable_coordinador_id, er.reservada AS responsable_reservada,
+            ev.coordinador_id AS revisor_coordinador_id, ev.reservada AS revisor_reservada
      FROM clientes c
      LEFT JOIN employees er ON er.id = c.responsable_id
      LEFT JOIN employees ev ON ev.id = c.revisor_id

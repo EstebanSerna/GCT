@@ -27,6 +27,7 @@ function publicEmployee(row) {
     fotoBase64: row.foto_base64,
     activo: row.activo,
     editaClientes: row.rol === "super_admin" || row.edita_clientes === true,
+    reservada: row.reservada === true,
   };
 }
 

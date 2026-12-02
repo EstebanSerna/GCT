@@ -17,6 +17,7 @@ function publicEmployee(row) {
     fotoBase64: row.foto_base64,
     activo: row.activo,
     coordinadorId: row.coordinador_id ?? null,
+    reservada: row.reservada === true,
     editaClientes: row.rol === "super_admin" || row.edita_clientes === true,
   };
 }
@@ -40,7 +41,7 @@ export async function listEquipoHandler(req, res) {
         "SELECT id, nombre, email, rol, iniciales, activo, coordinador_id FROM employees WHERE activo = true AND rol IS DISTINCT FROM 'super_admin' ORDER BY nombre ASC"
       )
     : await db.query(
-        "SELECT id, nombre, email, rol, iniciales, activo, coordinador_id FROM employees WHERE activo = true AND rol IS DISTINCT FROM 'super_admin' AND coordinador_id = $1 ORDER BY nombre ASC",
+        "SELECT id, nombre, email, rol, iniciales, activo, coordinador_id FROM employees WHERE activo = true AND rol IS DISTINCT FROM 'super_admin' AND reservada = false AND coordinador_id = $1 ORDER BY nombre ASC",
         [req.employee.id]
       );
   res.json({ employees: rows.map((r) => ({ ...publicEmployee(r), fotoBase64: undefined, editaClientes: undefined })) });
@@ -94,8 +95,19 @@ export async function updateHandler(req, res) {
     return;
   }
 
-  const { activo, rol, password, coordinadorId, editaClientes } = req.body ?? {};
+  const { activo, rol, password, coordinadorId, editaClientes, reservada } = req.body ?? {};
   const db = getPool();
+
+  if (typeof reservada === "boolean") {
+    const { rows: destino } = await db.query("SELECT rol FROM employees WHERE id = $1", [id]);
+    if (reservada && (destino[0]?.rol === "gerente" || destino[0]?.rol === "super_admin")) {
+      res.status(400).json({ error: "Un perfil reservado es para quien trabaja con la gerencia, no para la gerencia." });
+      return;
+    }
+    // Quien es reservada no la supervisa ninguna líder.
+    await db.query(reservada ? "UPDATE employees SET reservada = true, coordinador_id = NULL WHERE id = $1" : "UPDATE employees SET reservada = false WHERE id = $1", [id]);
+    console.log(`[gct] ${req.employee.email} ${reservada ? "marcó" : "quitó la marca de"} perfil reservado a la cuenta ${id}.`);
+  }
 
   if (typeof editaClientes === "boolean") {
     await db.query("UPDATE employees SET edita_clientes = $1 WHERE id = $2", [editaClientes, id]);
@@ -116,6 +128,13 @@ export async function updateHandler(req, res) {
     if (coordinadorId !== null && Number(coordinadorId) === id) {
       res.status(400).json({ error: "Una persona no puede coordinarse a sí misma." });
       return;
+    }
+    if (coordinadorId !== null) {
+      const { rows: objetivo } = await db.query("SELECT reservada FROM employees WHERE id = $1", [id]);
+      if (objetivo[0]?.reservada) {
+        res.status(400).json({ error: "Un perfil reservado lo supervisa solo la gerencia: no se le asigna líder." });
+        return;
+      }
     }
     await db.query("UPDATE employees SET coordinador_id = $1 WHERE id = $2", [coordinadorId, id]);
   }

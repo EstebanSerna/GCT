@@ -21,7 +21,7 @@ const EXTENSIONES = new Set([
 const SELECT_DOCUMENTO = `
   SELECT d.*, e.nombre AS subido_por_nombre, c.nit AS cliente_nit,
          c.responsable_id, c.revisor_id, c.retirado_en,
-         er.coordinador_id AS responsable_coordinador_id, ev.coordinador_id AS revisor_coordinador_id,
+         er.coordinador_id AS responsable_coordinador_id, er.reservada AS responsable_reservada, ev.coordinador_id AS revisor_coordinador_id, ev.reservada AS revisor_reservada,
          o.tipo AS obligacion_tipo, to_char(o.vencimiento, 'YYYY-MM-DD') AS obligacion_vence,
          t.titulo AS tarea_titulo, t.asignado_a AS tarea_asignado, t.creado_por AS tarea_creador,
          ta.coordinador_id AS tarea_coordinador
@@ -132,7 +132,7 @@ async function clienteConAcceso(db, req) {
   const { rows } = Number.isInteger(id)
     ? await db.query(
         `SELECT c.id, c.nombre, c.nit, c.responsable_id, c.revisor_id, c.retirado_en,
-                er.coordinador_id AS responsable_coordinador_id, ev.coordinador_id AS revisor_coordinador_id
+                er.coordinador_id AS responsable_coordinador_id, er.reservada AS responsable_reservada, ev.coordinador_id AS revisor_coordinador_id, ev.reservada AS revisor_reservada
          FROM clientes c
          LEFT JOIN employees er ON er.id = c.responsable_id
          LEFT JOIN employees ev ON ev.id = c.revisor_id

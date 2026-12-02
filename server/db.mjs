@@ -366,6 +366,16 @@ const MIGRATIONS = [
   // La conversación de todo el equipo existe siempre.
   `INSERT INTO chat_conversaciones (tipo, nombre)
    SELECT 'general', 'Equipo GCT' WHERE NOT EXISTS (SELECT 1 FROM chat_conversaciones WHERE tipo = 'general')`,
+  // Perfil reservado: solo la gerencia lo ve, lo supervisa y le asigna trabajo.
+  // No aparece en listas del equipo, ni lo supervisa ninguna líder.
+  `ALTER TABLE employees ADD COLUMN IF NOT EXISTS reservada BOOLEAN NOT NULL DEFAULT false`,
+  // Eliana Valencia vuelve con perfil reservado. Mientras esté inactiva queda marcada
+  // antes de activarla; ya activa, esta marca se puede quitar desde «Cuentas y accesos».
+  `UPDATE employees SET reservada = true, coordinador_id = NULL
+   WHERE activo = false AND reservada = false AND lower(nombre) LIKE 'eliana valencia%'`,
+  // Una cuenta reservada no forma parte del chat general del equipo.
+  `DELETE FROM chat_miembros WHERE employee_id IN (SELECT id FROM employees WHERE reservada = true)
+   AND conversacion_id IN (SELECT id FROM chat_conversaciones WHERE tipo = 'general')`,
 ];
 
 export async function migrate({ logger = console } = {}) {

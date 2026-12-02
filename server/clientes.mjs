@@ -17,8 +17,8 @@ const MINIMO_MOTIVO = 5;
 const SELECT_CLIENTE = `
   SELECT c.*, to_char(c.contacto_fecha_nacimiento, 'YYYY-MM-DD') AS nacimiento_txt,
          to_char(c.cliente_desde, 'YYYY-MM-DD') AS desde_txt,
-         er.nombre AS responsable_nombre, er.coordinador_id AS responsable_coordinador_id,
-         ev.nombre AS revisor_nombre, ev.coordinador_id AS revisor_coordinador_id,
+         er.nombre AS responsable_nombre, er.coordinador_id AS responsable_coordinador_id, er.reservada AS responsable_reservada,
+         ev.nombre AS revisor_nombre, ev.coordinador_id AS revisor_coordinador_id, ev.reservada AS revisor_reservada,
          ep.nombre AS retirado_por_nombre
   FROM clientes c
   LEFT JOIN employees er ON er.id = c.responsable_id
@@ -93,11 +93,10 @@ export async function conDocumentos(db, obligaciones) {
  * Contador/auxiliar: los activos donde es responsable o revisor. */
 export async function listHandler(req, res) {
   const db = getPool();
-  const { rol } = req.employee;
   const { rows } = await db.query(`${SELECT_CLIENTE} ORDER BY c.nombre ASC`);
   const visibles = esGerencia(req.employee)
     ? rows
-    : rows.filter((r) => !r.retirado_en && (rol === "lider_equipo" || puedeAcceder(req.employee, r)));
+    : rows.filter((r) => !r.retirado_en && (puedeAcceder(req.employee, r)));
 
   const clienteIds = visibles.map((r) => r.id);
   const { rows: obligaciones } = clienteIds.length
@@ -117,7 +116,7 @@ export async function listHandler(req, res) {
 export async function obligacionConPermiso(db, id, employee) {
   const { rows } = await db.query(
     `SELECT o.*, c.responsable_id, c.revisor_id, c.retirado_en,
-            er.coordinador_id AS responsable_coordinador_id, ev.coordinador_id AS revisor_coordinador_id
+            er.coordinador_id AS responsable_coordinador_id, er.reservada AS responsable_reservada, ev.coordinador_id AS revisor_coordinador_id, ev.reservada AS revisor_reservada
      FROM obligaciones o
      JOIN clientes c ON c.id = o.cliente_id
      LEFT JOIN employees er ON er.id = c.responsable_id
@@ -314,6 +313,21 @@ async function leerCampo(db, campo, crudo) {
   return valor;
 }
 
+/**
+ * Las empresas de un perfil reservado no se comparten: si quedan a cargo de esa
+ * persona y de alguien más del equipo, el equipo (y su líder) las vería y sabría
+ * que la persona está en la plataforma. Devuelve el aviso, o null si todo está bien.
+ */
+async function avisoDeReservada(db, responsableId, revisorId) {
+  const ids = [responsableId, revisorId].filter((x) => x !== null && x !== undefined);
+  if (!ids.length) return null;
+  const { rows } = await db.query("SELECT id, reservada FROM employees WHERE id = ANY($1)", [ids]);
+  if (rows.some((e) => e.reservada) && rows.some((e) => !e.reservada)) {
+    return "Con un perfil reservado, la empresa se asigna solo a esa persona: quita al otro responsable o revisor para que el equipo no la vea.";
+  }
+  return null;
+}
+
 /** Dos clientes con el mismo NIT confundirían la carga de sus documentos. */
 async function exigirNitLibre(db, nit, excepto = 0) {
   const numero = nit.split("-")[0];
@@ -355,6 +369,8 @@ export async function crearClienteHandler(req, res) {
       valores[campo] = await leerCampo(db, campo, datos[campo]);
     }
     await exigirNitLibre(db, valores.nit);
+    const aviso = await avisoDeReservada(db, valores.responsableId, valores.revisorId);
+    if (aviso) throw new ErrorFicha(aviso);
     const campos = Object.keys(valores);
     const id = await conTransaccion(async (tx) => {
       // Las columnas salen de la lista fija de arriba, nunca de lo que envía el navegador.
@@ -410,6 +426,11 @@ export async function editarDatosClienteHandler(req, res) {
       if (String(valor ?? "") === textoActual(campo)) continue;
       if (campo === "nit") await exigirNitLibre(db, valor, id);
       cambios.push([campo, textoActual(campo), valor]);
+    }
+    if (cambios.some(([campo]) => campo === "responsableId" || campo === "revisorId")) {
+      const nuevo = (campo, columna) => cambios.find(([c]) => c === campo)?.[2] ?? actual[columna];
+      const aviso = await avisoDeReservada(db, nuevo("responsableId", "responsable_id"), nuevo("revisorId", "revisor_id"));
+      if (aviso) throw new ErrorFicha(aviso);
     }
     await conTransaccion(async (tx) => {
       for (const [campo, antes, despues] of cambios) {
@@ -513,6 +534,13 @@ export async function actualizarClienteHandler(req, res) {
       res.status(403).json({ error: "Solo puedes asignar clientes a personas de tu propio equipo." });
       return;
     }
+  }
+
+  const final = (clave, columna) => (cambios.find((c) => c.clave === clave) ? cambios.find((c) => c.clave === clave).valor : cliente[columna]);
+  const aviso = await avisoDeReservada(db, final("responsableId", "responsable_id"), final("revisorId", "revisor_id"));
+  if (aviso) {
+    res.status(400).json({ error: aviso });
+    return;
   }
 
   await conTransaccion(async (tx) => {

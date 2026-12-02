@@ -38,7 +38,7 @@ async function clienteConAcceso(db, req, res) {
   if (id === null) return null;
   const { rows } = await db.query(
     `SELECT c.id, c.responsable_id, c.revisor_id, c.retirado_en,
-            er.coordinador_id AS responsable_coordinador_id, ev.coordinador_id AS revisor_coordinador_id
+            er.coordinador_id AS responsable_coordinador_id, er.reservada AS responsable_reservada, ev.coordinador_id AS revisor_coordinador_id, ev.reservada AS revisor_reservada
      FROM clientes c
      LEFT JOIN employees er ON er.id = c.responsable_id
      LEFT JOIN employees ev ON ev.id = c.revisor_id

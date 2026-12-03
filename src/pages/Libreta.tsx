@@ -29,6 +29,7 @@ export default function Libreta() {
   const [listas, setListas] = useState<ApiListaLibreta[] | null>(null);
   const [hoy, setHoy] = useState("");
   const [pestana, setPestana] = useState<Pestana>("pendiente");
+  const [filtro, setFiltro] = useState(""); // "" = todo · "sin" = sin cliente · id de cliente
   const [error, setError] = useState<string | null>(null);
   const [creando, setCreando] = useState(false);
   const [aTarea, setATarea] = useState<{ lista: ApiListaLibreta; item: ApiItemLibreta } | null>(null);
@@ -69,15 +70,38 @@ export default function Libreta() {
     }
   }
 
-  const activas = useMemo(() => (listas ?? []).filter((l) => !estaCumplida(l)), [listas]);
-  const cumplidas = useMemo(() => (listas ?? []).filter(estaCumplida), [listas]);
+  // Filtrar por cliente: cada lista muestra solo los pendientes de ese cliente (con sus sublíneas).
+  const filtrar = useCallback(
+    (l: ApiListaLibreta): ApiListaLibreta => {
+      if (filtro === "") return l;
+      const coincide = (i: ApiItemLibreta) => (filtro === "sin" ? i.clienteId === null : i.clienteId === filtro);
+      const ids = new Set(principales(l).filter(coincide).map((i) => i.id));
+      return { ...l, items: l.items.filter((i) => ids.has(i.id) || (i.parentId !== null && ids.has(i.parentId))) };
+    },
+    [filtro]
+  );
+  const vista = useCallback(
+    (cumplida: boolean) =>
+      (listas ?? [])
+        .filter((l) => estaCumplida(l) === cumplida)
+        .map(filtrar)
+        .filter((l) => filtro === "" || l.items.length > 0),
+    [listas, filtrar, filtro]
+  );
+  const activas = useMemo(() => vista(false), [vista]);
+  const cumplidas = useMemo(() => vista(true), [vista]);
+  const opcionesCliente = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const l of listas ?? []) for (const i of l.items) if (i.clienteId && i.clienteNombre) m.set(i.clienteId, i.clienteNombre);
+    return [...m].sort((a, b) => a[1].localeCompare(b[1]));
+  }, [listas]);
   const pendientes = useMemo(
     () => activas.map((l) => ({ lista: l, items: principales(l).filter((i) => !i.hecho) })).filter((g) => g.items.length > 0),
     [activas]
   );
   const total = pendientes.reduce((n, g) => n + g.items.length, 0);
 
-  const acciones = { hoy, clientes, ejecutar, alConvertir: (lista: ApiListaLibreta, item: ApiItemLibreta) => setATarea({ lista, item }) };
+  const acciones = { hoy, clientes, ejecutar, ordenar: filtro === "", clienteNuevo: filtro && filtro !== "sin" ? filtro : "", alConvertir: (lista: ApiListaLibreta, item: ApiItemLibreta) => setATarea({ lista, item }) };
 
   const pestanas: { id: Pestana; texto: string; n: number }[] = [
     { id: "pendiente", texto: "Todo lo pendiente", n: total },
@@ -118,13 +142,29 @@ export default function Libreta() {
         </div>
       )}
 
+      {listas !== null && listas.length > 0 && (
+        <div className="mt-4 flex flex-wrap items-center gap-2">
+          <Building2 size={14} className="text-ash" aria-hidden />
+          <select value={filtro} onChange={(e) => setFiltro(e.target.value)} aria-label="Filtrar por cliente" className={`${entrada} !w-auto max-w-full`}>
+            <option value="">Todos los pendientes</option>
+            <option value="sin">Sin cliente</option>
+            {opcionesCliente.map(([id, nombre]) => (
+              <option key={id} value={id}>{formatoNombre(nombre)}</option>
+            ))}
+          </select>
+          {filtro && (
+            <button type="button" onClick={() => setFiltro("")} className="text-xs font-semibold text-magenta-deep hover:underline">Quitar filtro</button>
+          )}
+        </div>
+      )}
+
       {listas === null ? (
         <Cargando />
       ) : (
         <div className="mt-5 space-y-4">
           {pestana === "pendiente" &&
             (pendientes.length === 0 ? (
-              <Vacio>{listas.length === 0 ? "Aún no tienes listas. Crea la primera con «Nueva lista»." : "No tienes nada pendiente. ¡Todo está chuleado!"}</Vacio>
+              <Vacio>{listas.length === 0 ? "Aún no tienes listas. Crea la primera con «Nueva lista»." : filtro ? "No hay pendientes con ese filtro." : "No tienes nada pendiente. ¡Todo está chuleado!"}</Vacio>
             ) : (
               pendientes.map(({ lista, items }) => (
                 <section key={lista.id} className={`${tarjeta} p-4`}>
@@ -142,14 +182,14 @@ export default function Libreta() {
 
           {pestana === "listas" &&
             (activas.length === 0 ? (
-              <Vacio>No hay listas en curso. Crea una con «Nueva lista».</Vacio>
+              <Vacio>{filtro ? "Ninguna lista en curso tiene pendientes con ese filtro." : "No hay listas en curso. Crea una con «Nueva lista»."}</Vacio>
             ) : (
               activas.map((l) => <Lista key={l.id} lista={l} {...acciones} alBorrar={() => borrarLista(l)} />)
             ))}
 
           {pestana === "cumplidas" &&
             (cumplidas.length === 0 ? (
-              <Vacio>Aquí aparecen las listas que ya cumpliste por completo o archivaste.</Vacio>
+              <Vacio>{filtro ? "Ninguna lista cumplida tiene pendientes con ese filtro." : "Aquí aparecen las listas que ya cumpliste por completo o archivaste."}</Vacio>
             ) : (
               cumplidas.map((l) => <Lista key={l.id} lista={l} {...acciones} alBorrar={() => borrarLista(l)} />)
             ))}
@@ -159,6 +199,7 @@ export default function Libreta() {
       {creando && (
         <NuevaLista
           hoy={hoy}
+          clienteInicial={acciones.clienteNuevo}
           alCerrar={() => setCreando(false)}
           alCrear={(l) => {
             setListas((v) => [l, ...(v ?? [])]);
@@ -188,13 +229,15 @@ export default function Libreta() {
 type Acciones = {
   hoy: string;
   clientes: { id: string; nombre: string }[];
+  ordenar: boolean; // subir/bajar solo con la lista completa a la vista
+  clienteNuevo: string; // cliente con el que arrancan los pendientes nuevos (el del filtro)
   ejecutar: (accion: () => Promise<{ lista: ApiListaLibreta }>) => Promise<boolean>;
   alConvertir: (lista: ApiListaLibreta, item: ApiItemLibreta) => void;
 };
 
 /** Una lista como una hoja de libreta: título, fecha, avance y sus líneas. */
 function Lista({ lista, alBorrar, ...acc }: Acciones & { lista: ApiListaLibreta; alBorrar: () => void }) {
-  const { ejecutar } = acc;
+  const { ejecutar, clientes, clienteNuevo } = acc;
   const [editandoTitulo, setEditandoTitulo] = useState(false);
   const [titulo, setTitulo] = useState(lista.titulo);
   const [menu, setMenu] = useState(false);
@@ -257,13 +300,13 @@ function Lista({ lista, alBorrar, ...acc }: Acciones & { lista: ApiListaLibreta;
         ))}
       </ul>
       {raiz.length === 0 && <p className="mt-3 text-sm text-ash">Lista vacía: escribe el primer pendiente aquí abajo.</p>}
-      <AgregarLinea alAgregar={(texto) => ejecutar(() => api.agregarItemsLibreta(lista.id, { texto }))} />
+      <AgregarLinea clientes={clientes} porDefecto={clienteNuevo} alAgregar={(texto, clienteId) => ejecutar(() => api.agregarItemsLibreta(lista.id, { texto, clienteId: clienteId || undefined }))} />
     </section>
   );
 }
 
 /** Una línea con su casilla cuadrada, sus sublíneas y sus opciones. */
-function Linea({ lista, item, primero = true, ultimo = true, hoy, clientes, ejecutar, alConvertir, sub = false }: Acciones & {
+function Linea({ lista, item, primero = true, ultimo = true, hoy, clientes, ejecutar, alConvertir, ordenar, sub = false }: Omit<Acciones, "clienteNuevo"> & {
   lista: ApiListaLibreta;
   item: ApiItemLibreta;
   primero?: boolean;
@@ -368,8 +411,8 @@ function Linea({ lista, item, primero = true, ultimo = true, hoy, clientes, ejec
               {!sub && <ItemMenu icono={<CalendarDays size={14} />} onClick={cerrarYHacer(() => setEdicion("fecha"))}>{item.fechaLimite ? "Cambiar fecha límite" : "Poner fecha límite"}</ItemMenu>}
               {!sub && <ItemMenu icono={<Building2 size={14} />} onClick={cerrarYHacer(() => setEdicion("cliente"))}>{item.clienteId ? "Cambiar cliente" : "Enlazar un cliente"}</ItemMenu>}
               {!sub && !item.tareaId && <ItemMenu icono={<ClipboardList size={14} />} onClick={cerrarYHacer(() => alConvertir(lista, item))}>Convertir en tarea</ItemMenu>}
-              {!primero && <ItemMenu icono={<ArrowUp size={14} />} onClick={cerrarYHacer(() => void ejecutar(() => api.moverItemLibreta(item.id, "arriba")))}>Subir</ItemMenu>}
-              {!ultimo && <ItemMenu icono={<ArrowDown size={14} />} onClick={cerrarYHacer(() => void ejecutar(() => api.moverItemLibreta(item.id, "abajo")))}>Bajar</ItemMenu>}
+              {ordenar && !primero && <ItemMenu icono={<ArrowUp size={14} />} onClick={cerrarYHacer(() => void ejecutar(() => api.moverItemLibreta(item.id, "arriba")))}>Subir</ItemMenu>}
+              {ordenar && !ultimo && <ItemMenu icono={<ArrowDown size={14} />} onClick={cerrarYHacer(() => void ejecutar(() => api.moverItemLibreta(item.id, "abajo")))}>Bajar</ItemMenu>}
               <ItemMenu icono={<Trash2 size={14} />} peligro onClick={cerrarYHacer(() => void ejecutar(() => api.borrarItemLibreta(item.id)))}>Eliminar{hijos.length ? " con sus sublíneas" : ""}</ItemMenu>
             </Menu>
           )}
@@ -379,7 +422,7 @@ function Linea({ lista, item, primero = true, ultimo = true, hoy, clientes, ejec
       {(hijos.length > 0 || edicion === "sub") && (
         <ul className="ml-7 space-y-0.5 border-l border-ink/10 pl-3">
           {hijos.map((h, n) => (
-            <Linea key={h.id} lista={lista} item={h} sub primero={n === 0} ultimo={n === hijos.length - 1} hoy={hoy} clientes={clientes} ejecutar={ejecutar} alConvertir={alConvertir} />
+            <Linea key={h.id} lista={lista} item={h} sub primero={n === 0} ultimo={n === hijos.length - 1} hoy={hoy} clientes={clientes} ejecutar={ejecutar} alConvertir={alConvertir} ordenar={ordenar} />
           ))}
           {edicion === "sub" && (
             <li className="py-1">
@@ -401,20 +444,24 @@ function Linea({ lista, item, primero = true, ultimo = true, hoy, clientes, ejec
 }
 
 /** Escribe un pendiente y Enter lo agrega. Pegar varias líneas crea un pendiente por línea. */
-function AgregarLinea({ alAgregar, placeholder = "Añadir un pendiente… (o pega varias líneas)", autoFocus = false, alCancelar }: {
-  alAgregar: (texto: string) => Promise<boolean>;
+function AgregarLinea({ alAgregar, placeholder = "Añadir un pendiente… (o pega varias líneas)", autoFocus = false, alCancelar, clientes, porDefecto = "" }: {
+  alAgregar: (texto: string, clienteId: string) => Promise<boolean>;
+  clientes?: { id: string; nombre: string }[];
+  porDefecto?: string;
   placeholder?: string;
   autoFocus?: boolean;
   alCancelar?: () => void;
 }) {
   const [texto, setTexto] = useState("");
   const [ocupado, setOcupado] = useState(false);
+  const [elegido, setElegido] = useState<string | null>(null); // null = el cliente del filtro (o ninguno)
+  const cliente = elegido ?? porDefecto;
   const caja = useRef<HTMLTextAreaElement>(null);
 
   async function enviar() {
     if (!texto.trim() || ocupado) return;
     setOcupado(true);
-    const ok = await alAgregar(texto);
+    const ok = await alAgregar(texto, cliente);
     setOcupado(false);
     if (ok) {
       setTexto("");
@@ -445,6 +492,12 @@ function AgregarLinea({ alAgregar, placeholder = "Añadir un pendiente… (o peg
         disabled={ocupado}
         className="min-w-0 flex-1 resize-none rounded-lg border border-transparent bg-transparent px-2 py-1.5 text-sm text-ink placeholder:text-ash-light hover:border-ink/10 focus:border-magenta/50 focus:bg-white focus:outline-none"
       />
+      {clientes && (
+        <select value={cliente} onChange={(e) => setElegido(e.target.value)} aria-label="Cliente del nuevo pendiente" className="max-w-[9.5rem] shrink-0 rounded-lg border border-ink/10 bg-white/70 px-2 py-1.5 text-xs text-ink/80 focus:border-magenta/50 focus:outline-none sm:max-w-[13rem]">
+          <option value="">Sin cliente</option>
+          {clientes.map((c) => <option key={c.id} value={c.id}>{formatoNombre(c.nombre)}</option>)}
+        </select>
+      )}
       {texto.trim() && (
         <Boton className="!px-3 !py-1.5" ocupado={ocupado} onClick={() => void enviar()}>
           Añadir
@@ -454,7 +507,9 @@ function AgregarLinea({ alAgregar, placeholder = "Añadir un pendiente… (o peg
   );
 }
 
-function NuevaLista({ hoy, alCerrar, alCrear }: { hoy: string; alCerrar: () => void; alCrear: (l: ApiListaLibreta) => void }) {
+function NuevaLista({ hoy, clienteInicial, alCerrar, alCrear }: { hoy: string; clienteInicial: string; alCerrar: () => void; alCrear: (l: ApiListaLibreta) => void }) {
+  const { clientes } = useApp();
+  const [clienteId, setClienteId] = useState(clienteInicial);
   const [titulo, setTitulo] = useState("");
   const [fecha, setFecha] = useState(hoy);
   const [texto, setTexto] = useState("");
@@ -472,7 +527,7 @@ function NuevaLista({ hoy, alCerrar, alCrear }: { hoy: string; alCerrar: () => v
     setOcupado(true);
     setError(null);
     try {
-      const r = await api.crearListaLibreta({ titulo: titulo.trim() || undefined, fecha: fecha || undefined, texto });
+      const r = await api.crearListaLibreta({ titulo: titulo.trim() || undefined, fecha: fecha || undefined, texto, clienteId: clienteId || undefined });
       alCrear(r.lista);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "No se pudo crear la lista.");
@@ -496,6 +551,14 @@ function NuevaLista({ hoy, alCerrar, alCrear }: { hoy: string; alCerrar: () => v
         <label className="block text-xs font-medium text-ink">Pendientes (uno por línea, opcional)
           <textarea value={texto} onChange={(e) => setTexto(e.target.value)} rows={6} maxLength={20000} placeholder={"Revisión ECT desde abril\nRevisión fundación\nNovedades Hasscol"} className={`mt-1 ${entrada}`} />
         </label>
+        {texto.trim() && (
+          <label className="block text-xs font-medium text-ink">Cliente de estos pendientes (opcional)
+            <select value={clienteId} onChange={(e) => setClienteId(e.target.value)} className={`mt-1 ${entrada}`}>
+              <option value="">Sin cliente</option>
+              {clientes.map((c) => <option key={c.id} value={c.id}>{formatoNombre(c.nombre)}</option>)}
+            </select>
+          </label>
+        )}
         {error && <Aviso>{error}</Aviso>}
         <Boton type="submit" ocupado={ocupado} className="py-2.5">Crear lista</Boton>
       </form>

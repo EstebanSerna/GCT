@@ -133,16 +133,17 @@ libreta.get("/", conManejo(async (req, res, db, yo) => {
   res.json({ listas, hoy: hoyBogota() });
 }));
 
-/** POST /api/libreta/listas — { titulo?, fecha?, textos? } */
+/** POST /api/libreta/listas — { titulo?, fecha?, texto|textos?, clienteId? } (el cliente se aplica a las líneas pegadas) */
 libreta.post("/listas", conManejo(async (req, res, db, yo) => {
   const titulo = limpiarTexto(req.body?.titulo).slice(0, MAX_TITULO) || "Pendientes";
   const fecha = leerFecha(req.body?.fecha) ?? hoyBogota();
+  const clienteId = await leerCliente(db, req.body?.clienteId);
   const { rows: cuenta } = await db.query("SELECT COUNT(*)::int AS n FROM libreta_listas WHERE employee_id = $1", [yo]);
   if (cuenta[0].n >= MAX_LISTAS) throw new ErrorLibreta(400, "Tienes demasiadas listas: archiva o elimina algunas.");
   const { rows } = await db.query("INSERT INTO libreta_listas (employee_id, titulo, fecha) VALUES ($1,$2,$3) RETURNING id", [yo, titulo, fecha]);
   const id = rows[0].id;
   let orden = 1;
-  for (const texto of lineasDe(req.body)) await db.query("INSERT INTO libreta_items (lista_id, texto, orden) VALUES ($1,$2,$3)", [id, texto.slice(0, MAX_TEXTO), orden++]);
+  for (const texto of lineasDe(req.body)) await db.query("INSERT INTO libreta_items (lista_id, texto, orden, cliente_id) VALUES ($1,$2,$3,$4)", [id, texto.slice(0, MAX_TEXTO), orden++, clienteId]);
   res.status(201).json({ lista: await listaCompleta(db, id) });
 }));
 

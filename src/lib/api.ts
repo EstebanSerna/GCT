@@ -644,7 +644,7 @@ export const api = {
   libreta() {
     return request<{ listas: ApiListaLibreta[]; hoy: string }>("/api/libreta");
   },
-  crearListaLibreta(datos: { titulo?: string; fecha?: string; texto?: string }) {
+  crearListaLibreta(datos: { titulo?: string; fecha?: string; texto?: string; clienteId?: string }) {
     return request<{ lista: ApiListaLibreta }>("/api/libreta/listas", { method: "POST", body: JSON.stringify(datos) });
   },
   editarListaLibreta(id: number, datos: { titulo?: string; fecha?: string; archivada?: boolean }) {
@@ -653,7 +653,7 @@ export const api = {
   borrarListaLibreta(id: number) {
     return request<{ ok: true }>(`/api/libreta/listas/${id}`, { method: "DELETE" });
   },
-  agregarItemsLibreta(listaId: number, datos: { texto: string; parentId?: number }) {
+  agregarItemsLibreta(listaId: number, datos: { texto: string; parentId?: number; clienteId?: string; fechaLimite?: string }) {
     return request<{ lista: ApiListaLibreta }>(`/api/libreta/listas/${listaId}/items`, { method: "POST", body: JSON.stringify(datos) });
   },
   editarItemLibreta(id: number, datos: { texto?: string; hecho?: boolean; fechaLimite?: string | null; clienteId?: string | number | null; tareaId?: string | number | null }) {

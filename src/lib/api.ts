@@ -639,6 +639,52 @@ export const api = {
   urlDescargaDocumento(documentoId: string) {
     return request<{ url: string }>(`/api/documentos/${documentoId}/descargar`);
   },
+
+  // Mi libreta: pendientes personales de la gerente.
+  libreta() {
+    return request<{ listas: ApiListaLibreta[]; hoy: string }>("/api/libreta");
+  },
+  crearListaLibreta(datos: { titulo?: string; fecha?: string; texto?: string }) {
+    return request<{ lista: ApiListaLibreta }>("/api/libreta/listas", { method: "POST", body: JSON.stringify(datos) });
+  },
+  editarListaLibreta(id: number, datos: { titulo?: string; fecha?: string; archivada?: boolean }) {
+    return request<{ lista: ApiListaLibreta }>(`/api/libreta/listas/${id}`, { method: "PATCH", body: JSON.stringify(datos) });
+  },
+  borrarListaLibreta(id: number) {
+    return request<{ ok: true }>(`/api/libreta/listas/${id}`, { method: "DELETE" });
+  },
+  agregarItemsLibreta(listaId: number, datos: { texto: string; parentId?: number }) {
+    return request<{ lista: ApiListaLibreta }>(`/api/libreta/listas/${listaId}/items`, { method: "POST", body: JSON.stringify(datos) });
+  },
+  editarItemLibreta(id: number, datos: { texto?: string; hecho?: boolean; fechaLimite?: string | null; clienteId?: string | number | null; tareaId?: string | number | null }) {
+    return request<{ lista: ApiListaLibreta }>(`/api/libreta/items/${id}`, { method: "PATCH", body: JSON.stringify(datos) });
+  },
+  borrarItemLibreta(id: number) {
+    return request<{ lista: ApiListaLibreta }>(`/api/libreta/items/${id}`, { method: "DELETE" });
+  },
+  moverItemLibreta(id: number, direccion: "arriba" | "abajo") {
+    return request<{ lista: ApiListaLibreta }>(`/api/libreta/items/${id}/mover`, { method: "POST", body: JSON.stringify({ direccion }) });
+  },
 };
+
+export interface ApiItemLibreta {
+  id: number;
+  parentId: number | null;
+  texto: string;
+  hecho: boolean;
+  hechoEn: string | null;
+  fechaLimite: string | null;
+  clienteId: string | null;
+  clienteNombre: string | null;
+  tareaId: string | null;
+}
+
+export interface ApiListaLibreta {
+  id: number;
+  titulo: string;
+  fecha: string;
+  archivada: boolean;
+  items: ApiItemLibreta[];
+}
 
 export { ApiError };

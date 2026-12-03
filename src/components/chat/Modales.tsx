@@ -196,7 +196,8 @@ export function CompartirCliente({ alCerrar, alElegir }: { alCerrar: () => void;
 }
 
 /** Convertir lo que se dijo en el chat en una tarea con responsable, cliente y fecha. */
-export function NuevaTareaChat({ textoInicial, asignadoInicial, alCerrar, alCrear }: {
+export function NuevaTareaChat({ textoInicial, asignadoInicial, alCerrar, alCrear, etiquetaBoton = "Crear y avisar por el chat" }: {
+  etiquetaBoton?: string;
   textoInicial: string;
   asignadoInicial: number | null;
   alCerrar: () => void;
@@ -267,7 +268,7 @@ export function NuevaTareaChat({ textoInicial, asignadoInicial, alCerrar, alCrea
         </div>
         {error && <p className="text-xs text-folio-red">{error}</p>}
         <button type="submit" disabled={ocupado || titulo.trim().length < 3 || !clienteId || !asignadoA} className="rounded-lg bg-magenta py-2.5 text-sm font-semibold text-white hover:bg-magenta-deep disabled:opacity-50">
-          {ocupado ? "Creando…" : "Crear y avisar por el chat"}
+          {ocupado ? "Creando…" : etiquetaBoton}
         </button>
       </form>
     </Modal>

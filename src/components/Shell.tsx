@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { ReactNode } from "react";
 import { NavLink, useNavigate } from "react-router-dom";
-import { Menu, X, Fingerprint, ShieldCheck, CalendarDays, Users, Eye, ListChecks, BookOpen, Bell, UserCog, NotebookPen, ClipboardList, Gauge } from "lucide-react";
+import { Menu, X, Fingerprint, ShieldCheck, CalendarDays, Users, Eye, ListChecks, BookOpen, Bell, UserCog, NotebookPen, ClipboardList, Gauge, BookMarked } from "lucide-react";
 import { useApp } from "../context/AppContext";
 import logo from "../assets/logo-mark.png";
 import { RingMark } from "./Stamp";
@@ -128,6 +128,15 @@ export function Shell({ children }: { children: ReactNode }) {
           className={({ isActive }) => `${linkBase} ${isActive ? linkActive : linkIdle}`}
         >
           <NotebookPen size={14} /> Mi bitácora
+        </NavLink>
+      )}
+      {usuarioActual.rol === "gerente" && (
+        <NavLink
+          to="/libreta"
+          onClick={() => setMenuAbierto(false)}
+          className={({ isActive }) => `${linkBase} ${isActive ? linkActive : linkIdle}`}
+        >
+          <BookMarked size={14} /> Mi libreta
         </NavLink>
       )}
       {esGerenteOMas && (

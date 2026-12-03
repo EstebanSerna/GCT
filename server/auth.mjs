@@ -197,6 +197,9 @@ function requireRoles(roles) {
 /** Gerente o super admin. */
 export const requireGerenteOAbove = requireRoles(["gerente", "super_admin"]);
 
+/** Solo la gerente (no el super admin): cosas personales de su perfil. */
+export const requireGerente = requireRoles(["gerente"]);
+
 /** Líder de equipo, gerente o super admin. */
 export const requireLiderEquipoOAbove = requireRoles(["lider_equipo", "gerente", "super_admin"]);
 

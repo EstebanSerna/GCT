@@ -55,6 +55,7 @@ import {
 } from "./tareas.mjs";
 import { contabilidad, cuerpoImportacion, errorContabilidad, RUTA_IMPORTAR } from "./contabilidad/rutas.mjs";
 import { notas } from "./notas.mjs";
+import { libreta } from "./libreta.mjs";
 import {
   anuladasHandler,
   anularObligacionHandler,
@@ -258,6 +259,9 @@ api.get("/chat/mensajes/:id/archivo", enChat, chat.archivoHandler);
 
 // Notas y alertas de cada cliente.
 api.use("/notas", notas);
+
+// Mi libreta: pendientes personales de la gerente.
+api.use("/libreta", libreta);
 
 // Contabilidad por cliente (plan de cuentas, comprobantes, libros, importación).
 api.use("/contabilidad", contabilidad);

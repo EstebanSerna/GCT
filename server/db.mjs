@@ -371,6 +371,31 @@ const MIGRATIONS = [
   // La conversación de todo el equipo existe siempre.
   `INSERT INTO chat_conversaciones (tipo, nombre)
    SELECT 'general', 'Equipo GCT' WHERE NOT EXISTS (SELECT 1 FROM chat_conversaciones WHERE tipo = 'general')`,
+  // Mi libreta: pendientes personales de la gerente (listas con casillas). Solo su dueña las ve.
+  `CREATE TABLE IF NOT EXISTS libreta_listas (
+    id SERIAL PRIMARY KEY,
+    employee_id INTEGER NOT NULL REFERENCES employees(id) ON DELETE CASCADE,
+    titulo TEXT NOT NULL,
+    fecha DATE NOT NULL,
+    archivada BOOLEAN NOT NULL DEFAULT false,
+    creada_en TIMESTAMPTZ NOT NULL DEFAULT now(),
+    actualizada_en TIMESTAMPTZ NOT NULL DEFAULT now()
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_libreta_listas_duena ON libreta_listas (employee_id, fecha DESC)`,
+  `CREATE TABLE IF NOT EXISTS libreta_items (
+    id SERIAL PRIMARY KEY,
+    lista_id INTEGER NOT NULL REFERENCES libreta_listas(id) ON DELETE CASCADE,
+    parent_id INTEGER REFERENCES libreta_items(id) ON DELETE CASCADE,
+    texto TEXT NOT NULL,
+    hecho BOOLEAN NOT NULL DEFAULT false,
+    hecho_en TIMESTAMPTZ,
+    fecha_limite DATE,
+    cliente_id INTEGER REFERENCES clientes(id) ON DELETE SET NULL,
+    tarea_id INTEGER REFERENCES tareas(id) ON DELETE SET NULL,
+    orden INTEGER NOT NULL DEFAULT 0,
+    creada_en TIMESTAMPTZ NOT NULL DEFAULT now()
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_libreta_items_lista ON libreta_items (lista_id, orden)`,
   // Perfil reservado: solo la gerencia lo ve, lo supervisa y le asigna trabajo.
   // No aparece en listas del equipo, ni lo supervisa ninguna líder.
   `ALTER TABLE employees ADD COLUMN IF NOT EXISTS reservada BOOLEAN NOT NULL DEFAULT false`,

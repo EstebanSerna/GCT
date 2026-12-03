@@ -20,6 +20,7 @@ import Tareas from "./pages/Tareas";
 import Alertas from "./pages/Alertas";
 import Asignaciones from "./pages/Asignaciones";
 import Bitacora from "./pages/Bitacora";
+import Libreta from "./pages/Libreta";
 import BitacoraEquipo from "./pages/BitacoraEquipo";
 import ImportarHistorial from "./pages/ImportarHistorial";
 import Seguimiento from "./pages/Seguimiento";
@@ -68,6 +69,7 @@ function Rutas() {
       <Route path="/alertas" element={<Protegida><Alertas /></Protegida>} />
       <Route path="/asignaciones" element={<Protegida roles={["gerente", "super_admin", "lider_equipo"]}><Asignaciones /></Protegida>} />
       <Route path="/bitacora" element={<Protegida roles={["contador", "auxiliar", "lider_equipo"]}><Bitacora /></Protegida>} />
+      <Route path="/libreta" element={<Protegida roles={["gerente"]}><Libreta /></Protegida>} />
       <Route path="/bitacora-equipo" element={<Protegida roles={["gerente", "super_admin"]}><BitacoraEquipo /></Protegida>} />
       <Route path="/bitacora-equipo/importar" element={<Protegida roles={["gerente", "super_admin"]}><ImportarHistorial /></Protegida>} />
       {/* El chat ahora es una burbuja flotante; los enlaces viejos vuelven al inicio. */}

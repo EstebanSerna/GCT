@@ -216,12 +216,17 @@ function validarCierre(cuerpo) {
   return { datos: { descripcion, resultado, pendienteDetalle, pendienteFecha } };
 }
 
-/** ¿Se cruza con otro bloque de la misma persona? */
+/**
+ * ¿Se cruza con otro bloque de la misma persona? Un bloque abierto ocupa
+ * hasta ahora, pero si quedó abierto desde otro día solo ocupa hasta la
+ * medianoche de ese día: una actividad olvidada no bloquea los días siguientes.
+ */
 async function hayCruce(db, empleadoId, inicio, fin, exceptoId = 0) {
   const { rows } = await db.query(
     `SELECT id FROM bitacora
      WHERE employee_id = $1 AND anulada_en IS NULL AND id <> $2
-       AND inicio_en < $4 AND COALESCE(fin_en, now()) > $3 LIMIT 1`,
+       AND inicio_en < $4
+       AND COALESCE(fin_en, LEAST(now(), ((fecha + 1)::timestamp AT TIME ZONE 'America/Bogota'))) > $3 LIMIT 1`,
     [empleadoId, exceptoId, inicio, fin]
   );
   return rows.length > 0;
@@ -764,9 +769,10 @@ export async function resumenBitacora(db, fecha, ahora = new Date()) {
   );
   const mapa = new Map();
   for (const b of rows) {
-    const p = mapa.get(b.employee_id) ?? { minutos: 0, pendientes: 0, bloques: 0 };
+    const p = mapa.get(b.employee_id) ?? { minutos: 0, pendientes: 0, bloques: 0, sinTerminar: 0 };
     p.minutos += minutosDeBloque(b.inicio_en, b.fin_en, ahora);
     p.bloques += 1;
+    if (!b.fin_en) p.sinTerminar += 1;
     if (b.resultado === "pendiente") p.pendientes += 1;
     mapa.set(b.employee_id, p);
   }

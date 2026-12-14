@@ -1,7 +1,9 @@
 import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import { LogIn, LogOut, MapPin, CheckCircle2, AlertTriangle, Loader2 } from "lucide-react";
 import { useApp } from "../context/AppContext";
 import { api, ApiError, type RegistroAsistencia } from "../lib/api";
+import { fechaLarga, hoyLocal } from "../lib/bitacora";
 
 function horaDe(iso: string) {
   return new Date(iso).toLocaleTimeString("es-CO", { hour: "numeric", minute: "2-digit" });
@@ -40,6 +42,7 @@ export default function Asistencia() {
   const [cargandoLista, setCargandoLista] = useState(true);
   const [marcando, setMarcando] = useState<"entrada" | "salida" | null>(null);
   const [aviso, setAviso] = useState<{ tipo: "ok" | "error"; texto: string } | null>(null);
+  const [actividadAbierta, setActividadAbierta] = useState<{ horaInicio: string; fecha: string } | null>(null);
 
   useEffect(() => {
     api
@@ -56,13 +59,14 @@ export default function Asistencia() {
     setMarcando(tipo);
     try {
       const posicion = await obtenerUbicacion();
-      const { record } = await api.marcar(
+      const { record, actividadAbierta: abierta } = await api.marcar(
         tipo,
         posicion.coords.latitude,
         posicion.coords.longitude,
         posicion.coords.accuracy
       );
       setRegistros((prev) => [...prev, record]);
+      setActividadAbierta(abierta ?? null);
       setAviso({
         tipo: "ok",
         texto: `${tipo === "entrada" ? "Entrada" : "Salida"} registrada a las ${horaDe(record.registrado_en)}.`,
@@ -147,6 +151,20 @@ export default function Asistencia() {
             <AlertTriangle size={17} className="mt-0.5 shrink-0" />
           )}
           <span>{aviso.texto}</span>
+        </div>
+      )}
+
+      {actividadAbierta && (
+        <div className="mt-3 flex items-start gap-2.5 rounded-lg border border-folio-red/30 bg-folio-red/10 px-4 py-3 text-sm text-folio-red">
+          <AlertTriangle size={17} className="mt-0.5 shrink-0" />
+          <span>
+            Dejaste una actividad de la bitácora corriendo desde las {actividadAbierta.horaInicio}
+            {actividadAbierta.fecha !== hoyLocal() ? ` del ${fechaLarga(actividadAbierta.fecha)}` : ""}.{" "}
+            <Link to="/bitacora" className="font-semibold underline">
+              Termínala antes de irte
+            </Link>{" "}
+            para que tus horas queden bien.
+          </span>
         </div>
       )}
 

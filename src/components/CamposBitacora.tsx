@@ -29,6 +29,13 @@ export function destinoADatos(v: ValoresDestino): DatosBloque {
   return datos;
 }
 
+/** Lo que le falta al cierre para poder guardarse, dicho en palabras (o null si está completo). */
+export function faltaEnCierre(v: ValoresCierre): string | null {
+  if (v.descripcion.trim().length < 3) return "Escribe qué hiciste para poder terminar.";
+  if (v.resultado === "pendiente" && v.pendienteDetalle.trim().length < 3) return "Escribe qué quedó pendiente.";
+  return null;
+}
+
 export function cierreADatos(v: ValoresCierre): DatosBloque {
   return {
     descripcion: v.descripcion,

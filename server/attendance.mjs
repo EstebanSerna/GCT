@@ -75,7 +75,20 @@ export function createMarkHandler(tipo) {
       [req.employee.id, tipo, lat, lng, precision ?? null, distancia, dentroDeRango, imprecisa]
     );
 
-    res.json({ record: rows[0] });
+    // Al salir, recordarle si dejó una actividad de la bitácora corriendo.
+    let actividadAbierta = null;
+    if (tipo === "salida") {
+      const { rows: abiertas } = await db.query(
+        `SELECT to_char(inicio_en AT TIME ZONE 'America/Bogota', 'HH24:MI') AS hora_inicio,
+                to_char(fecha, 'YYYY-MM-DD') AS fecha
+         FROM bitacora WHERE employee_id = $1 AND fin_en IS NULL AND anulada_en IS NULL
+         ORDER BY inicio_en LIMIT 1`,
+        [req.employee.id]
+      );
+      if (abiertas[0]) actividadAbierta = { horaInicio: abiertas[0].hora_inicio, fecha: abiertas[0].fecha };
+    }
+
+    res.json({ record: rows[0], actividadAbierta });
 
     // Se envía después de responder al empleado — un problema notificando
     // a la gerente nunca debe demorar ni bloquear el registro de la marca.

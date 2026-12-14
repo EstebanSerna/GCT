@@ -16,6 +16,7 @@ import {
   cierreVacio,
   destinoADatos,
   destinoVacio,
+  faltaEnCierre,
   type ValoresCierre,
   type ValoresDestino,
 } from "../components/CamposBitacora";
@@ -252,6 +253,22 @@ export default function Bitacora() {
   const esHoy = fecha === hoy;
   const transcurrido = enCurso ? Math.max(0, Math.round((ahora - new Date(enCurso.inicio).getTime()) / 60_000)) : 0;
   const quedoAbierta = !!enCurso && enCurso.fecha !== hoy;
+  // Por qué el botón está apagado, dicho en palabras (null si ya se puede guardar).
+  const faltaTerminar = !enCurso
+    ? null
+    : quedoAbierta && !horaFinManual
+      ? "Escribe a qué hora terminaste ese día (con a. m. o p. m.)."
+      : quedoAbierta && horaFinManual <= enCurso.horaInicio
+        ? `La hora en que terminaste va después de las ${enCurso.horaInicio}.`
+        : faltaEnCierre(cierre);
+  const faltaManual =
+    !manual.inicio || !manual.fin
+      ? "Escribe la hora de inicio y la hora final (con a. m. o p. m.)."
+      : manual.fin <= manual.inicio
+        ? "La hora final va después de la de inicio."
+        : !destinoManual.tipo || (!destinoManual.destino && !destinoManual.tareaId)
+          ? "Elige la empresa y el tipo de trabajo."
+          : faltaEnCierre(cierreManual);
   const ultimoFin = useMemo(() => [...(datos?.bloques ?? [])].reverse().find((b) => b.horaFin)?.horaFin ?? "", [datos]);
 
   const avisar = (m: string) => {
@@ -269,6 +286,8 @@ export default function Bitacora() {
       await cargar();
     } catch (e) {
       setError(mensaje(e, "No se pudo guardar."));
+      // El aviso de error sale arriba; si la persona estaba abajo, no lo vería.
+      window.scrollTo({ top: 0, behavior: "smooth" });
     } finally {
       setOcupado(false);
     }
@@ -370,9 +389,10 @@ export default function Bitacora() {
                 )}
                 <CamposCierre valor={cierre} onChange={setCierre} hayTarea={!!enCurso.tareaId} esCliente={!!enCurso.clienteId} />
                 <div>
-                  <Boton ocupado={ocupado} onClick={terminar} disabled={cierre.descripcion.trim().length < 3}>
+                  <Boton ocupado={ocupado} onClick={terminar} disabled={!!faltaTerminar}>
                     <Square size={13} /> Terminar actividad
                   </Boton>
+                  {faltaTerminar && <p className="mt-2 text-xs text-ash">{faltaTerminar}</p>}
                 </div>
               </div>
             </section>
@@ -422,7 +442,7 @@ export default function Bitacora() {
                     <Boton
                       ocupado={ocupado}
                       onClick={registrarManual}
-                      disabled={!manual.inicio || !manual.fin || !destinoManual.tipo || (!destinoManual.destino && !destinoManual.tareaId) || cierreManual.descripcion.trim().length < 3}
+                      disabled={!!faltaManual}
                     >
                       Guardar
                     </Boton>
@@ -430,6 +450,7 @@ export default function Bitacora() {
                       Cancelar
                     </Boton>
                   </div>
+                  {faltaManual && <p className="-mt-2 text-xs text-ash">{faltaManual}</p>}
                 </div>
               )}
             </section>

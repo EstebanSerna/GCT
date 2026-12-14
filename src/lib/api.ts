@@ -408,7 +408,7 @@ export const api = {
   },
 
   marcar(tipo: "entrada" | "salida", lat: number, lng: number, precision?: number) {
-    return request<{ record: RegistroAsistencia }>(`/api/attendance/${tipo}`, {
+    return request<{ record: RegistroAsistencia; actividadAbierta?: { horaInicio: string; fecha: string } | null }>(`/api/attendance/${tipo}`, {
       method: "POST",
       body: JSON.stringify({ lat, lng, precision }),
     });

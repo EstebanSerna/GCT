@@ -98,7 +98,7 @@ export async function armarResumen(db, fecha) {
     .filter((e) => MARCAN.includes(e.rol))
     .map((e) => {
       const b = horasBitacora.get(e.id);
-      return { nombre: corto(e.nombre), registrado: b ? duracion(b.minutos) : null, pendientes: b?.pendientes ?? 0 };
+      return { nombre: corto(e.nombre), registrado: b ? duracion(b.minutos) : null, pendientes: b?.pendientes ?? 0, sinTerminar: b?.sinTerminar ?? 0 };
     });
 
   const lista = (titulo, items) =>
@@ -158,7 +158,7 @@ export async function armarResumen(db, fecha) {
           (b) =>
             `• ${b.nombre}: ${b.registrado ? `${b.registrado} registrados` : "sin registrar"}${
               b.pendientes ? ` · ${b.pendientes} pendiente${b.pendientes === 1 ? "" : "s"}` : ""
-            }`
+            }${b.sinTerminar ? " ⚠️ dejó una actividad sin terminar" : ""}`
         )
       : ["• Sin equipo."]),
   ].join("\n");

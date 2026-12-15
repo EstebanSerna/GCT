@@ -43,7 +43,7 @@ export default function AdminDashboard() {
       <h1 className="mt-1 font-display text-3xl font-semibold text-ink">Cómo va la firma hoy</h1>
 
       <div className="mt-6">
-        <MensajeDelDia mensaje={mensajeDelDia(MENSAJES_GERENTE)} />
+        <MensajeDelDia mensaje={mensajeDelDia(MENSAJES_GERENTE)} flor />
       </div>
 
       {/* Semáforo de riesgo */}

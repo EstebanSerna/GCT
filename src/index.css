@@ -46,3 +46,28 @@ body {
   transition: background-color 9999s ease-in-out 0s;
   box-shadow: 0 0 0px 1000px #2b2929 inset; /* ink-soft, ver tailwind.config.js */
 }
+
+/* Flor del mensaje del día de gerencia: los pétalos se abren desde el
+   centro, se quedan abiertos un momento y se vuelven a cerrar. */
+.flor-petalo {
+  transform-box: fill-box;
+  transform-origin: 50% 100%;
+  animation: flor-abrir 6s ease-in-out infinite backwards;
+}
+.flor-centro {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: flor-centro 6s ease-in-out infinite;
+}
+@keyframes flor-abrir {
+  0%, 100% { transform: scale(0.35, 0.3); opacity: 0.75; }
+  35%, 65% { transform: scale(1, 1); opacity: 1; }
+}
+@keyframes flor-centro {
+  0%, 100% { transform: scale(1.15); }
+  35%, 65% { transform: scale(1); }
+}
+/* Quien pidió menos movimiento ve la flor abierta y quieta. */
+@media (prefers-reduced-motion: reduce) {
+  .flor-petalo, .flor-centro { animation: none; }
+}
